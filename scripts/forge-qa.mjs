@@ -52,11 +52,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { makeScrubber, readQaConfig, scrubDeep } from './forge-qa-config.mjs'
-import { RESULT_FILE, skippedResult } from './forge-qa-findings.mjs'
+import { RESOLVE_FILE, RESULT_FILE, skippedResult } from './forge-qa-findings.mjs'
 import { cmdRefute, cmdVerifyHead } from './forge-qa-head.mjs'
 import { resolvePreview, skip } from './forge-qa-resolve.mjs'
 import { cmdRoutes } from './forge-qa-routes.mjs'
-import { cmdRun } from './forge-qa-run.mjs'
+import { cmdRun, emitRunSkip } from './forge-qa-run.mjs'
 
 export {
   VIEWPORT_NAMES, DEFAULT_DEPLOYMENT_CREATORS, readQaConfig, vercelBranchSlug, prSlug, routeSlug, expandTemplate,
@@ -64,7 +64,7 @@ export {
 } from './forge-qa-config.mjs'
 export { environmentMatches, usableWebUrl, pickDeployment, probeSha, resolvePreview } from './forge-qa-resolve.mjs'
 export {
-  RESULT_FILE, normaliseMessage, findingSignature, isFindingFailing, rowStatus, countFindings, skippedResult,
+  RESULT_FILE, RESOLVE_FILE, normaliseMessage, findingSignature, isFindingFailing, rowStatus, countFindings, skippedResult,
   parseVotes, validateEvidenceRef, applyRefutation, carryRefutations,
 } from './forge-qa-findings.mjs'
 export { qaAllowlist, isAllowlisted, verifyHead } from './forge-qa-head.mjs'
@@ -117,7 +117,8 @@ const gitLine = (git, args) => { const r = git(args); return r.code === 0 ? r.st
 function emitSkip(io, cfg, { branch, result }) {
   let reason = result.detail ? `${result.reason} (${result.detail})` : result.reason
   if (cfg.enabled) {
-    const failed = io.writeJson(RESULT_FILE, skippedResult({ branch, sha: result.sha, reason, qa: cfg.qa }))
+    const prior = io.readJson(RESULT_FILE)
+    const failed = io.writeJson(RESULT_FILE, skippedResult({ branch, sha: result.sha, reason, qa: cfg.qa, refutations: prior?.refutations }))
     if (failed) reason += `; result file not written: ${failed}`
   }
   return io.emit({ ...result, reason })
@@ -128,7 +129,13 @@ async function cmdResolve(flags, cfg, io) {
   if (!cfg.enabled) return emitSkip(io, cfg, { branch: null, result: skip(head, 'not configured') })
   const branch = strFlag(flags.branch) ?? gitLine(io.git, ['rev-parse', '--abbrev-ref', 'HEAD'])
   const result = await resolvePreview({ cfg: cfg.qa, sha: head, branch, secret: io.secret }, io)
-  return result.skipped ? emitSkip(io, cfg, { branch, result }) : io.emit(result)
+  if (result.skipped) return emitSkip(io, cfg, { branch, result })
+  // The binding `run` checks: the origin and sha resolve confirmed. A failed write removes any
+  // stale record (writeJson), so run then falls back to the usableWebUrl rule alone.
+  const record = { schema: 1, url: result.url, origin: result.origin, sha: result.sha, source: result.source, generatedAt: new Date(io.now()).toISOString() }
+  const failed = io.writeJson(RESOLVE_FILE, record)
+  if (failed) io.err(`forge-qa: could not record the resolved preview in ${RESOLVE_FILE}: ${failed}\n`)
+  return io.emit(result)
 }
 
 const USAGE = 'usage: node scripts/forge-qa.mjs <config|resolve|routes|run|refute|verify-head> [--cwd <dir>] [flags]'
@@ -160,6 +167,8 @@ export async function main(argv, deps = {}) {
   const cwd = path.resolve(strFlag(flags.cwd) ?? process.cwd())
   const env = deps.env ?? process.env
   const secret = String(env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '').trim() // trimmed once: sent and scrubbed as-is
+  // Read once, then gone from process.env, so no spawned git / gh / browser inherits it.
+  if (env === process.env) delete process.env.VERCEL_AUTOMATION_BYPASS_SECRET
   const scrub = makeScrubber(secret)
   const out = deps.stdout ?? ((s) => process.stdout.write(s))
   const err = deps.stderr ?? ((s) => process.stderr.write(s))
@@ -174,7 +183,8 @@ export async function main(argv, deps = {}) {
 `); return 0 },
     writeJson: makeJsonWriter(cwd, scrub, { mkdirSync, writeFileSync, rmSync, ...deps.fs }, err),
     readJson: (rel) => { try { return JSON.parse(readFileSync(path.resolve(cwd, rel), 'utf8')) } catch { return null } },
-    exists: (rel) => existsSync(path.resolve(cwd, rel)),
+    exists: (rel) => insideDir(cwd, rel) && existsSync(path.resolve(cwd, rel)),
+    inside: (rel) => insideDir(cwd, rel),
     err: (s) => err(scrub(s)),
     cwd,
   }
@@ -208,21 +218,27 @@ function failed(cmd, e, { io, cfg, flags }) {
   if (cmd === 'refute') { io.emit({ ok: false, reason }); return 2 }
   if (cmd === 'verify-head') { io.emit({ ok: false, reason, offending: [] }); return 1 }
   if (cmd === 'routes') return io.emit({ routes: cfg.qa.routes, open: [], notCovered: [], warnings: [reason] })
-  if (cmd === 'run') {
-    const sha = strFlag(flags.sha)
-    const write = cfg.enabled ? io.writeJson(RESULT_FILE, skippedResult({ branch: strFlag(flags.branch), sha, reason, qa: cfg.qa })) : null
-    return io.emit({ status: 'skipped', reason: write ? `${reason}; result file not written: ${write}` : reason, testedSha: null, rows: 0, findings: [] })
-  }
+  if (cmd === 'run') return emitRunSkip(io, cfg, { branch: strFlag(flags.branch), sha: strFlag(flags.sha), reason })
   return emitSkip(io, cfg, { branch: strFlag(flags.branch), result: skip(strFlag(flags.sha), reason) })
 }
 
+// The tested SHA comes from --sha only (resolve's sha): local HEAD may not be what the preview
+// was built from, so it is never a fallback. deps.setTimeout / deps.launchArgs are test seams.
 async function runCommand(flags, cfg, io, deps, branchOf) {
   const opts = {
     url: strFlag(flags.url), routesFile: strFlag(flags['routes-file']), source: strFlag(flags.source),
-    sha: strFlag(flags.sha) ?? gitLine(io.git, ['rev-parse', 'HEAD']), branch: branchOf(),
+    sha: strFlag(flags.sha), branch: branchOf(),
   }
   const log = (s) => io.err(`${s}\n`)
-  return cmdRun(opts, cfg, io, { resolveModule: deps.resolveModule, now: io.now, scrub: makeScrubber(io.secret), log })
+  return cmdRun(opts, cfg, io, {
+    resolveModule: deps.resolveModule, now: io.now, scrub: makeScrubber(io.secret), log, setTimeout: deps.setTimeout, launchArgs: deps.launchArgs,
+  })
+}
+
+// insideDir(dir, rel) → true when rel resolves to a path strictly under dir.
+function insideDir(dir, rel) {
+  const r = path.relative(dir, path.resolve(dir, String(rel)))
+  return r !== '' && r.split(path.sep)[0] !== '..' && !path.isAbsolute(r)
 }
 
 function isEntryPoint() {
@@ -232,10 +248,11 @@ function isEntryPoint() {
 }
 
 if (isEntryPoint()) {
+  const entryScrub = makeScrubber(process.env.VERCEL_AUTOMATION_BYPASS_SECRET) // main deletes it from process.env
   main(process.argv.slice(2)).then(
     (code) => { process.exitCode = code },
     (e) => {
-      process.stderr.write(makeScrubber(process.env.VERCEL_AUTOMATION_BYPASS_SECRET)(`forge-qa: error: ${e?.message ?? e}\n`))
+      process.stderr.write(entryScrub(`forge-qa: error: ${e?.message ?? e}\n`))
       process.exitCode = 0
     },
   )

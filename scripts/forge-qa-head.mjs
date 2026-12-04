@@ -41,9 +41,12 @@ export async function verifyHead({ tested, slug }, { git }) {
   if (anc.code !== 0) return { ok: false, reason: `tested ${sha7(tested)} is not an ancestor of HEAD`, offending: [] }
   const head = await git(['rev-parse', 'HEAD'])
   if (head.code !== 0) return { ok: false, reason: 'could not read HEAD', offending: [] }
-  const diff = await git(['-c', 'core.quotepath=off', 'diff', '--name-only', `${tested}..HEAD`])
+  // --no-renames: with rename detection a rename lists only its destination, so renaming
+  // evidence.json → evidence.result.json would pass. -z: names are NUL-terminated, never
+  // quoted, never split on newlines.
+  const diff = await git(['-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', '-z', `${tested}..HEAD`])
   if (diff.code !== 0) return { ok: false, reason: `git diff ${sha7(tested)}..HEAD failed`, offending: [] }
-  const changed = diff.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const changed = diff.stdout.split('\0').filter(Boolean)
   const offending = changed.filter((p) => !isAllowlisted(p, slug))
   if (offending.length) return { ok: false, reason: `changed since QA: ${offending.join(', ')}`, offending }
   return { ok: true, tested, head: head.stdout.trim(), changed }

@@ -18,9 +18,10 @@
 
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { prSlug, routeSlug } from './forge-qa-config.mjs'
+import { makeScrubber, prSlug, routeSlug } from './forge-qa-config.mjs'
 import { collectRow } from './forge-qa-collect.mjs'
-import { RESULT_FILE, carryRefutations, countFindings, isFindingFailing, skippedResult } from './forge-qa-findings.mjs'
+import { RESOLVE_FILE, RESULT_FILE, carryRefutations, countFindings, isFindingFailing, skippedResult } from './forge-qa-findings.mjs'
+import { usableWebUrl } from './forge-qa-resolve.mjs'
 
 const BYPASS_HEADER = 'x-vercel-protection-bypass'
 const PLAYWRIGHT_NAMES = ['@playwright/test', 'playwright']
@@ -28,6 +29,12 @@ const NAV_TIMEOUT_MS = 30000
 const IDLE_TIMEOUT_MS = 5000
 const PROTECTED_REASON = 'preview is protected; set VERCEL_AUTOMATION_BYPASS_SECRET'
 const BROWSERS_MISSING_RE = /Executable doesn't exist|playwright install/i
+const LAUNCH_TIMEOUT_MS = 60000
+// Screenshots are taken at CSS scale (mobile DSF 2 would double every side) and clipped to the
+// first MAX_SHOT_PX CSS px each way: a 12000px page would otherwise pass Chromium's capture
+// limit and commit a multi-MB PNG. A clipped row says so in `screenshotNote`.
+const MAX_SHOT_PX = 8000
+const OFF_ORIGIN_REASON = 'preview redirected off-origin (likely protection/SSO)'
 
 export const VIEWPORTS = Object.freeze({
   desktop: Object.freeze({ width: 1280, height: 800 }),
@@ -44,20 +51,22 @@ export function sameOrigin(url, previewOrigin) {
   } catch { return false }
 }
 
-// makeBypassHandler({ previewOrigin, secret }) → the context.route handler. Any request that
-// is not to the preview origin (or any request at all without a secret) is continued with NO
-// overrides. A preview request is fetched with the header and maxRedirects 0 and fulfilled
+// makeBypassHandler({ previewOrigin, secret, log }) → the context.route handler. Any request
+// that is not to the preview origin (or any request at all without a secret) is continued with
+// NO overrides. A preview request is fetched with the header and maxRedirects 0 and fulfilled
 // with that response, a 3xx included, so the header reaches exactly one hop.
-export function makeBypassHandler({ previewOrigin, secret }) {
+export function makeBypassHandler({ previewOrigin, secret, log = () => {} }) {
+  const scrub = makeScrubber(secret)
   return async (route) => {
     const req = route.request()
     if (!secret || !sameOrigin(req.url(), previewOrigin)) return route.continue()
     let resp
     try {
       resp = await route.fetch({ headers: { ...req.headers(), [BYPASS_HEADER]: secret }, maxRedirects: 0 })
-    } catch {
+    } catch (e) {
       // The request failed upstream: abort it so the page sees a network failure (recorded as
-      // request-failed) instead of hanging. The error text could carry headers, so it is dropped.
+      // request-failed) instead of hanging. The error text could carry headers: scrubbed.
+      log(scrub(`forge-qa: preview request failed upstream (${req.url()}): ${String(e?.message ?? e).split('\n')[0]}`))
       return route.abort('failed')
     }
     return route.fulfill({ response: resp })
@@ -96,8 +105,49 @@ function launchSkipReason(e) {
     : `browser launch failed: ${msg.split('\n')[0]}`
 }
 
+// uniqueSlugs(routes) → Map route → slug. A slug already taken by an earlier route gets -2,
+// -3, … in route order, so screenshots and finding ids never collide (/a-b vs /a/b); a
+// non-colliding route keeps the documented <routeSlug> shape.
+function uniqueSlugs(routes) {
+  const used = new Set()
+  return new Map(routes.map((route) => {
+    const base = routeSlug(route)
+    let slug = base
+    for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`
+    used.add(slug)
+    return [route, slug]
+  }))
+}
+
+function firstRowSkip(row, input) {
+  if (row.httpStatus === 401 || row.httpStatus === 403) {
+    return input.secret ? `preview rejected the bypass secret (${row.httpStatus})` : PROTECTED_REASON
+  }
+  return row.offOrigin ? OFF_ORIGIN_REASON : null
+}
+
+// G4 as applied: a row with a FAILING finding (isFindingFailing with strictThirdParty) always
+// gets a screenshot; every other row, a third-party-only LOW row included, counts as clean
+// against maxScreenshots.
+async function takeScreenshot(ctx, page, { row, rel, label }) {
+  const { input, shots } = ctx
+  const failing = row.findings.some((f) => isFindingFailing(f, input.qa.strictThirdParty))
+  if (!failing && shots.clean >= input.qa.maxScreenshots) return { screenshot: null }
+  try {
+    await page.screenshot({
+      path: path.join(input.cwd, rel), fullPage: true, scale: 'css', clip: { x: 0, y: 0, width: MAX_SHOT_PX, height: MAX_SHOT_PX },
+    })
+    if (!failing) shots.clean++
+    const clipped = row.pageHeight !== null && row.pageHeight > MAX_SHOT_PX
+    return clipped ? { screenshot: rel, screenshotNote: `clipped to the first ${MAX_SHOT_PX} CSS px (page is ${row.pageHeight}px tall)` } : { screenshot: rel }
+  } catch (e) {
+    ctx.log(`forge-qa: screenshot of ${label} failed: ${e?.message ?? e}`)
+    return { screenshot: null }
+  }
+}
+
 async function visitRoute(ctx, context, { route, viewport, first }) {
-  const { input, deps, shots } = ctx
+  const { input, deps } = ctx
   const page = await context.newPage()
   try {
     const remaining = Math.max(1000, Math.min(NAV_TIMEOUT_MS, ctx.deadline - deps.now()))
@@ -105,25 +155,17 @@ async function visitRoute(ctx, context, { route, viewport, first }) {
     page.setDefaultNavigationTimeout?.(remaining)
     const row = await collectRow(page, {
       url: new URL(route, input.origin).href, previewOrigin: input.origin, qa: input.qa, scrub: deps.scrub,
-      log: deps.log, idleTimeoutMs: IDLE_TIMEOUT_MS,
+      log: ctx.log, idleTimeoutMs: IDLE_TIMEOUT_MS,
     })
-    if (first && (row.httpStatus === 401 || row.httpStatus === 403)) {
-      throw new RunSkip(input.secret ? `preview rejected the bypass secret (${row.httpStatus})` : PROTECTED_REASON)
-    }
+    const skip = first ? firstRowSkip(row, input) : null
+    if (skip) throw new RunSkip(skip)
     if (deps.now() > ctx.deadline) throw new RunSkip(`run timed out after ${input.qa.runTimeoutSeconds}s`)
-    const rel = `${ctx.shotsDir}/${routeSlug(route)}-${viewport}.png`
-    let screenshot = null
-    if (row.findings.length || shots.clean < input.qa.maxScreenshots) {
-      try {
-        await page.screenshot({ path: path.join(input.cwd, rel), fullPage: true })
-        screenshot = rel
-        if (!row.findings.length) shots.clean++
-      } catch (e) { deps.log(`forge-qa: screenshot of ${route} × ${viewport} failed: ${e?.message ?? e}`) }
-    }
-    const findings = row.findings.map((f, i) => ({ id: `${routeSlug(route)}-${viewport}-${i + 1}`, ...f, screenshot }))
-    return { route, viewport, httpStatus: row.httpStatus, screenshot, findings, ignored: row.ignored }
+    const slug = ctx.slugs.get(route)
+    const shot = await takeScreenshot(ctx, page, { row, rel: `${ctx.shotsDir}/${slug}-${viewport}.png`, label: `${route} × ${viewport}` })
+    const findings = row.findings.map((f, i) => ({ id: `${slug}-${viewport}-${i + 1}`, ...f, screenshot: shot.screenshot }))
+    return { route, viewport, httpStatus: row.httpStatus, ...shot, findings, ignored: row.ignored }
   } finally {
-    await page.close().catch((e) => deps.log(`forge-qa: page close failed: ${e?.message ?? e}`))
+    await page.close().catch((e) => ctx.log(`forge-qa: page close failed: ${e?.message ?? e}`))
   }
 }
 
@@ -134,14 +176,14 @@ async function visitAll(ctx, browser) {
   for (const viewport of input.qa.viewports) {
     const context = await browser.newContext(contextOptions(viewport))
     try {
-      await context.route('**/*', makeBypassHandler({ previewOrigin: input.origin, secret: input.secret }))
+      await context.route('**/*', makeBypassHandler({ previewOrigin: input.origin, secret: input.secret, log: ctx.log }))
       for (const route of input.routes) {
         if (deps.now() > ctx.deadline) throw new RunSkip(`run timed out after ${input.qa.runTimeoutSeconds}s`)
         rows.push(await visitRoute(ctx, context, { route, viewport, first }))
         first = false
       }
     } finally {
-      await context.close().catch((e) => deps.log(`forge-qa: context close failed: ${e?.message ?? e}`))
+      await context.close().catch((e) => ctx.log(`forge-qa: context close failed: ${e?.message ?? e}`))
     }
   }
   const order = (r) => input.routes.indexOf(r.route) * input.qa.viewports.length + input.qa.viewports.indexOf(r.viewport)
@@ -149,25 +191,34 @@ async function visitAll(ctx, browser) {
 }
 
 // runQa(input, deps) → { status: 'skipped', reason } | { status: 'ran', rows, ignored }.
-// input: { cwd, origin, routes, qa, secret, branch }. deps: { resolveModule, now, scrub, log }.
-// A timed-out run discards its partial rows.
+// input: { cwd, origin, routes, qa, secret, branch }. deps: { resolveModule, now, scrub, log,
+// setTimeout?, launchArgs? } (the last two are test seams). The deadline starts before launch,
+// and launch itself gets min(60s, budget). A timed-out run discards its partial rows, and once
+// it has timed out the close errors of the abandoned visit are silenced (`aborted`).
 export async function runQa(input, deps) {
   if (!input.routes.length) return { status: 'skipped', reason: 'no routes to visit' }
   const pw = loadPlaywright(input.cwd, deps.resolveModule ?? defaultResolveModule)
   if (!pw) return { status: 'skipped', reason: 'Playwright not installed in target repo' }
+  const budgetMs = input.qa.runTimeoutSeconds * 1000
   const ctx = {
-    input, deps, shots: { clean: 0 },
-    deadline: deps.now() + input.qa.runTimeoutSeconds * 1000,
+    input, deps, shots: { clean: 0 }, aborted: false, slugs: uniqueSlugs(input.routes),
+    deadline: deps.now() + budgetMs,
     shotsDir: `docs/pr/${prSlug(input.branch)}/qa`,
   }
+  ctx.log = (s) => { if (!ctx.aborted) deps.log(s) }
+  const launchOpts = { headless: true, timeout: Math.min(LAUNCH_TIMEOUT_MS, budgetMs), ...(deps.launchArgs ? { args: [...deps.launchArgs] } : {}) }
   let browser
-  try { browser = await pw.chromium.launch({ headless: true }) } catch (e) {
+  try { browser = await pw.chromium.launch(launchOpts) } catch (e) {
     return { status: 'skipped', reason: launchSkipReason(e) }
   }
+  const setTimer = deps.setTimeout ?? setTimeout
   let timer
   try {
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new RunSkip(`run timed out after ${input.qa.runTimeoutSeconds}s`)), input.qa.runTimeoutSeconds * 1000)
+      timer = setTimer(() => {
+        ctx.aborted = true
+        reject(new RunSkip(`run timed out after ${input.qa.runTimeoutSeconds}s`))
+      }, Math.max(0, ctx.deadline - deps.now()))
     })
     const visit = visitAll(ctx, browser)
     // If the timer wins, closing the browser below makes `visit` reject; that rejection is the
@@ -186,6 +237,8 @@ export async function runQa(input, deps) {
 }
 
 // ── run CLI ──────────────────────────────────────────────────────────────────
+const SHA_RE = /^[0-9a-f]{40}$/i
+
 function readRoutesFile(io, file) {
   const data = io.readJson(file)
   if (Array.isArray(data)) return { routes: data, open: [], notCovered: [] }
@@ -196,11 +249,57 @@ function readRoutesFile(io, file) {
 
 const isRoute = (r) => typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') && !/[?#]/.test(r) && !r.includes('..')
 
+// splitRoutes(list) → { routes (valid, deduplicated in order), invalid: notCovered entries }.
+// An invalid route is lost coverage, so it is reported, never dropped silently.
+function splitRoutes(list) {
+  const invalid = list.filter((r) => !isRoute(r)).map((r) => `invalid route ${JSON.stringify(r)} not visited (not a path starting with /, or has ?, # or ..)`)
+  return { routes: [...new Set(list.filter(isRoute))], invalid }
+}
+
+// The --url origin: usableWebUrl's rule (https, or http only on localhost / 127.0.0.1, no userinfo).
 function previewOriginOf(url) {
-  try {
-    const u = new URL(url)
-    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? u.origin : null
-  } catch { return null }
+  const ok = usableWebUrl(url)
+  return ok ? new URL(ok).origin : null
+}
+
+// The resolve binding: when resolve recorded the preview it confirmed (RESOLVE_FILE), run only
+// tests that origin at that sha. Without a record, usableWebUrl alone applies.
+function bindingProblem(io, origin, sha) {
+  const rec = io.readJson(RESOLVE_FILE)
+  if (rec === null) return null
+  const resolved = previewOriginOf(rec?.origin)
+  if (resolved !== origin) return `--url origin ${origin} is not the resolved preview origin ${resolved ?? '(unreadable)'} in ${RESOLVE_FILE}`
+  if (typeof rec.sha !== 'string' || rec.sha.toLowerCase() !== sha.toLowerCase()) {
+    return `--sha ${sha.slice(0, 7)} is not the sha resolve confirmed (${String(rec.sha ?? '').slice(0, 7)})`
+  }
+  return null
+}
+
+const usableSlug = (slug) => Boolean(slug) && slug !== '.' && slug !== '..' && !/^-+$/.test(slug)
+
+// emitRunSkip — THE run skip: shared by cmdRun and forge-qa.mjs's unexpected-error path. When QA
+// is enabled it writes the skipped qa.result.json (prior refutations kept), and a failed write
+// is named in the reason.
+export function emitRunSkip(io, cfg, { branch, sha, reason }) {
+  let failed = null
+  if (cfg.enabled) {
+    const prior = io.readJson(RESULT_FILE)
+    failed = io.writeJson(RESULT_FILE, skippedResult({ branch, sha, reason, qa: cfg.qa, refutations: prior?.refutations }))
+  }
+  return io.emit({ status: 'skipped', reason: failed ? `${reason}; result file not written: ${failed}` : reason, testedSha: null, rows: 0, findings: [] })
+}
+
+// runInputProblem → the skip reason for unusable run arguments, or null.
+function runInputProblem({ url, routesFile, sha, branch }, io) {
+  if (!sha || !SHA_RE.test(sha)) return 'tested SHA unknown; pass --sha <40-hex head SHA> from resolve'
+  const origin = previewOriginOf(url)
+  if (!origin) return 'run needs --url <https preview URL, or http on localhost / 127.0.0.1>'
+  const bound = bindingProblem(io, origin, sha)
+  if (bound) return bound
+  if (!usableSlug(prSlug(branch))) return `branch ${JSON.stringify(branch ?? null)} gives no usable screenshots folder (docs/pr/<slug>/qa)`
+  if (!routesFile) return 'run needs --routes-file <file>'
+  if (!io.inside(routesFile)) return `routes file ${routesFile} is outside --cwd`
+  return null
 }
 
 const summaryFinding = (f) => ({
@@ -212,24 +311,22 @@ const summaryFinding = (f) => ({
 // prints { status, reason, testedSha, rows, findings } with only unrefuted, row-failing findings.
 export async function cmdRun({ url, routesFile, sha, branch, source }, cfg, io, deps) {
   const qa = cfg.qa
-  const emitSkip = (reason, write = true) => {
-    const failed = write ? io.writeJson(RESULT_FILE, skippedResult({ branch, sha, reason, qa })) : null
-    return io.emit({ status: 'skipped', reason: failed ? `${reason}; result file not written: ${failed}` : reason, testedSha: null, rows: 0, findings: [] })
-  }
-  if (!cfg.enabled) return emitSkip('not configured', false)
-  const origin = previewOriginOf(url)
-  if (!origin) return emitSkip('run needs --url <http(s) preview URL>')
-  if (!routesFile) return emitSkip('run needs --routes-file <file>')
+  const validSha = sha && SHA_RE.test(sha) ? sha : null
+  const skipWith = (reason) => emitRunSkip(io, cfg, { branch, sha: validSha, reason })
+  if (!cfg.enabled) return skipWith('not configured')
+  const problem = runInputProblem({ url, routesFile, sha, branch }, io)
+  if (problem) return skipWith(problem)
   const file = readRoutesFile(io, routesFile)
-  if (!file) return emitSkip(`routes file ${routesFile} is missing or not { "routes": [...] }`)
-  const routes = [...new Set(file.routes.filter(isRoute))]
+  if (!file) return skipWith(`routes file ${routesFile} is missing or not { "routes": [...] }`)
+  const { routes, invalid } = splitRoutes(file.routes)
+  const origin = previewOriginOf(url)
   const prior = io.readJson(RESULT_FILE)
   const r = await runQa({ cwd: io.cwd, origin, routes, qa, secret: io.secret, branch }, deps)
-  if (r.status === 'skipped') return emitSkip(r.reason)
+  if (r.status === 'skipped') return skipWith(r.reason)
   const base = {
-    schema: 1, status: 'ran', reason: null, configured: true, branch: branch ?? null, testedSha: sha ?? null,
+    schema: 1, status: 'ran', reason: null, configured: true, branch: branch ?? null, testedSha: sha,
     url, origin, source: source ?? null, generatedAt: new Date(deps.now()).toISOString(), strictThirdParty: qa.strictThirdParty,
-    viewports: qa.viewports, routes, open: file.open, notCovered: file.notCovered, screenshotsDir: `docs/pr/${prSlug(branch)}/qa`,
+    viewports: qa.viewports, routes, open: file.open, notCovered: [...file.notCovered, ...invalid], screenshotsDir: `docs/pr/${prSlug(branch)}/qa`,
     rows: r.rows, refutations: [], counts: countFindings(r.rows, qa.strictThirdParty, r.ignored),
   }
   const result = carryRefutations(base, Array.isArray(prior?.refutations) ? prior.refutations : [])
@@ -238,6 +335,6 @@ export async function cmdRun({ url, routesFile, sha, branch, source }, cfg, io, 
     .filter((f) => isFindingFailing(f, qa.strictThirdParty))
     .map((f) => summaryFinding({ ...f, route: row.route, viewport: row.viewport })))
   return io.emit({
-    status: 'ran', reason: failed ? `result file not written: ${failed}` : null, testedSha: sha ?? null, rows: result.rows.length, findings,
+    status: 'ran', reason: failed ? `result file not written: ${failed}` : null, testedSha: sha, rows: result.rows.length, findings,
   })
 }

@@ -102,9 +102,8 @@ export async function cmdRoutes({ base, out }, cfg, io) {
     else warnings.push(`git diff ${mb}...HEAD failed; using the config routes only`)
   }
   const result = { ...deriveRoutes({ configRoutes: cfg.qa.routes, changed }), warnings }
-  if (out) {
-    const failed = io.writeJson(out, result)
-    if (failed) result.warnings = [...warnings, `could not write ${out}: ${failed}`]
-  }
-  return io.emit(result)
+  if (!out) return io.emit(result)
+  if (!io.inside(out)) return io.emit({ ...result, warnings: [...warnings, `--out ${out} is outside --cwd; not written`] })
+  const failed = io.writeJson(out, result)
+  return io.emit(failed ? { ...result, warnings: [...warnings, `could not write ${out}: ${failed}`] } : result)
 }

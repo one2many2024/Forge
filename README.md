@@ -393,6 +393,17 @@ from the plugin (ship):
   under `docs/pr/<branch-slug>/qa/`, and writes `.a5c/forge/qa.result.json`. Always exits 0. The
   bypass header is added only in a `context.route` handler, only for the exact preview origin,
   with redirects returned to the browser (`maxRedirects: 0`); tracing, video and HAR stay off.
+  `--url` must be `https://` (or `http://localhost` / `http://127.0.0.1`), and when `resolve` has
+  recorded the preview it confirmed (`.a5c/forge/qa.resolve.json`, local, never committed) run
+  refuses any other origin or a `--sha` other than the resolved one. `--sha` is required: run
+  never falls back to local HEAD. A route that ends on another origin is a HIGH finding, and on
+  the first route it skips the run (`preview redirected off-origin (likely protection/SSO)`).
+  Screenshots are CSS-scale and clipped to the first 8000 CSS px (the row says so when clipped).
+  **G4 as applied:** a row with a *failing* finding (third-party ones only under
+  `strictThirdParty`) always gets a screenshot; every other row, a third-party-only LOW row
+  included, counts as clean against `maxScreenshots`. Committed screenshots can show app data,
+  including error pages that dump request headers or environment details; the secret scrubber
+  does not touch images, so review them before the PR leaves draft.
 - **`forge-qa-routes.mjs`** — `forge-qa.mjs routes`: config routes plus routes derived from
   changed `app/**/page.*` files; dynamic segments become open items, and changed UI files that
   map to no visited route are listed as not covered by preview QA.

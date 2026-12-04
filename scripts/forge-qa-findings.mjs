@@ -8,6 +8,9 @@
 import { isObj } from './forge-qa-config.mjs'
 
 export const RESULT_FILE = '.a5c/forge/qa.result.json'
+// resolve's record of the preview it confirmed ({ url, origin, sha, source }). run refuses a
+// --url on another origin or a --sha other than this one. Local only: never committed.
+export const RESOLVE_FILE = '.a5c/forge/qa.resolve.json'
 
 const MAX_SIGNATURE_MESSAGE = 300
 const URL_QUERY_RE = /(https?:\/\/[^\s?#]+)[?#][^\s]*/g
@@ -49,15 +52,18 @@ export function countFindings(rows, strict, ignored = 0) {
   }
 }
 
+const validRefutations = (list) => (Array.isArray(list) ? list : []).filter((r) => isObj(r) && typeof r.signature === 'string')
+
 // The skipped contract (X2): status skipped, a reason, ZERO rows, so evidence never reads a
-// skip as a pass. The attempted sha is kept under `sha`; testedSha stays null.
-export function skippedResult({ branch, sha, reason, qa }) {
+// skip as a pass. The attempted sha is kept under `sha`; testedSha stays null. Prior
+// refutations are kept, so a re-run after a skip still carries them over.
+export function skippedResult({ branch, sha, reason, qa, refutations }) {
   return {
     schema: 1, status: 'skipped', reason, configured: true,
     branch: branch ?? null, testedSha: null, sha: sha ?? null, url: null, origin: null, source: null,
     generatedAt: new Date().toISOString(), strictThirdParty: qa.strictThirdParty,
     viewports: qa.viewports, routes: [], open: [], notCovered: [], screenshotsDir: null,
-    rows: [], refutations: [],
+    rows: [], refutations: validRefutations(refutations),
     counts: countFindings([], qa.strictThirdParty),
   }
 }
@@ -83,7 +89,9 @@ export function validateEvidenceRef(ref, { exists, slug }) {
   if (/^https?:\/\//i.test(s)) {
     try { return Boolean(new URL(s).hostname) } catch { return false }
   }
-  const isRepoRelative = (p) => !p.startsWith('/') && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes('..')
+  // No leading / or \ (which also rules out UNC \\server and //server), no drive, no `..`
+  // segment; the CLI's `exists` refuses anything resolving outside --cwd as well.
+  const isRepoRelative = (p) => !/^[\\/]/.test(p) && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes('..')
   const shot = new RegExp(`^docs/pr/${escapeRe(slug)}/qa/[^/]+\\.png$`)
   if (shot.test(s)) return exists(s)
   const m = s.match(/^(.+):(\d+)$/)
@@ -122,7 +130,7 @@ export function applyRefutation(result, { id, reason, evidence, votes }) {
 // carryRefutations(newResult, prevRefutations) → a new result where every finding whose
 // signature was refuted before comes back refuted, and the refutations are kept.
 export function carryRefutations(newResult, prevRefutations) {
-  const prev = (Array.isArray(prevRefutations) ? prevRefutations : []).filter((r) => isObj(r) && typeof r.signature === 'string')
+  const prev = validRefutations(prevRefutations)
   const bySig = new Map(prev.map((r) => [r.signature, r]))
   const next = mapFindings(newResult, (f) => {
     const r = f.refuted ? null : bySig.get(f.signature ?? findingSignature(f))
