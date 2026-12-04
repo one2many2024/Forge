@@ -412,6 +412,14 @@ from the plugin (ship):
   (Verify phase only, with `--evidence` and a majority `--votes k/n`) and `forge-qa.mjs
   verify-head --tested <sha>` (the tested SHA is an ancestor of HEAD and the diff since touches
   only QA's own artifacts).
+- **`forge-qa-evidence.mjs`** — Preview QA as the PR sees it: grades the `qa` evidence proof
+  type (`{ "type": "qa", "route", "viewport" }`) for `forge-evidence.mjs` from
+  `qa.result.json` (✅ pass, `✅ pass · n refuted: <reasons>`, ❌ with findings, ⚠️ open when QA
+  skipped, did not run on this branch, has no such row, or the row's screenshot is not a committed
+  `docs/pr/<branch-slug>/qa/*.png`; the repo's `verify:acceptance` never replaces it), adds the
+  skip / open / not-covered lines and the "Refuted QA findings" list to the PR body (only with
+  `qa.enabled`), renders `forge-summary.mjs`'s `QA:` line, and backs `forge-qa.mjs open-items`,
+  which adds a skipped run (only a skip) to `SKIPPED.md` → `## Open items`, idempotently.
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /

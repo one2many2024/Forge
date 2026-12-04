@@ -13,8 +13,9 @@
 //   node scripts/forge-qa.mjs refute      --phase verify --id <findingId> --reason <text>
 //                                         --evidence <file:line | URL | screenshot path> --votes <k>/<n>
 //   node scripts/forge-qa.mjs verify-head --tested <sha> [--branch <b>]
+//   node scripts/forge-qa.mjs open-items  [--skipped SKIPPED.md]
 //
-// Each prints ONE JSON line on stdout. config, resolve, routes and run always exit 0: they
+// Each prints ONE JSON line on stdout. config, resolve, routes, run and open-items always exit 0: they
 // report, they never block. refute exits 0 recorded / 2 rejected; verify-head exits 0 ok /
 // 1 not ok / 2 bad args; an unknown subcommand exits 2.
 //   config  → { enabled, qa: <normalised config>, warnings: [str] }
@@ -40,7 +41,8 @@
 // Modules: forge-qa-config.mjs (config, slugs, template, scrubber), forge-qa-resolve.mjs
 // (deployments, probe, resolvePreview), forge-qa-routes.mjs (route derivation), forge-qa-run.mjs
 // + forge-qa-collect.mjs (the Playwright run and the origin-scoped bypass), forge-qa-findings.mjs
-// (result contract, signatures, refutations) and forge-qa-head.mjs (refute, verify-head). This
+// (result contract, signatures, refutations), forge-qa-head.mjs (refute, verify-head) and
+// forge-qa-evidence.mjs (the `qa` evidence type, the PR/summary QA lines, open-items). This
 // file re-exports their public surface, so callers and tests import everything from forge-qa.mjs.
 //
 // Dependency-free. Importing this file never runs main (isEntryPoint), so tests import the
@@ -53,6 +55,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { makeScrubber, readQaConfig, scrubDeep } from './forge-qa-config.mjs'
 import { RESOLVE_FILE, RESULT_FILE, skippedResult } from './forge-qa-findings.mjs'
+import { cmdOpenItems } from './forge-qa-evidence.mjs'
 import { cmdRefute, cmdVerifyHead } from './forge-qa-head.mjs'
 import { resolvePreview, skip } from './forge-qa-resolve.mjs'
 import { cmdRoutes } from './forge-qa-routes.mjs'
@@ -68,6 +71,7 @@ export {
   parseVotes, validateEvidenceRef, applyRefutation, carryRefutations,
 } from './forge-qa-findings.mjs'
 export { qaAllowlist, isAllowlisted, verifyHead } from './forge-qa-head.mjs'
+export { loadQa, gradeQaProof, qaPrItems, refutedQaLines, qaSummaryLine, addOpenItem } from './forge-qa-evidence.mjs'
 export { pageFileToRoute, deriveRoutes, parseNameStatus } from './forge-qa-routes.mjs'
 export { VIEWPORTS, sameOrigin, makeBypassHandler, contextOptions, runQa } from './forge-qa-run.mjs'
 
@@ -138,7 +142,7 @@ async function cmdResolve(flags, cfg, io) {
   return io.emit(result)
 }
 
-const USAGE = 'usage: node scripts/forge-qa.mjs <config|resolve|routes|run|refute|verify-head> [--cwd <dir>] [flags]'
+const USAGE = 'usage: node scripts/forge-qa.mjs <config|resolve|routes|run|refute|verify-head|open-items> [--cwd <dir>] [flags]'
 
 // writeJson → null on success, else the error code. On failure the stale file is removed, so a
 // previous "ran" result can never stand in for this run.
@@ -183,6 +187,13 @@ export async function main(argv, deps = {}) {
 `); return 0 },
     writeJson: makeJsonWriter(cwd, scrub, { mkdirSync, writeFileSync, rmSync, ...deps.fs }, err),
     readJson: (rel) => { try { return JSON.parse(readFileSync(path.resolve(cwd, rel), 'utf8')) } catch { return null } },
+    readText: (rel) => { try { return readFileSync(path.resolve(cwd, rel), 'utf8') } catch { return null } },
+    writeText: (rel, text) => {
+      try { writeFileSync(path.resolve(cwd, rel), scrub(text)); return null } catch (e) {
+        err(scrub(`forge-qa: could not write ${rel}: ${e?.message ?? e}\n`))
+        return typeof e?.code === 'string' && e.code ? e.code : 'EUNKNOWN'
+      }
+    },
     exists: (rel) => insideDir(cwd, rel) && existsSync(path.resolve(cwd, rel)),
     inside: (rel) => insideDir(cwd, rel),
     err: (s) => err(scrub(s)),
@@ -200,6 +211,7 @@ export async function main(argv, deps = {}) {
       return cmdRefute({ phase: pick('phase'), id: pick('id'), reason: pick('reason'), evidence: pick('evidence'), votes: pick('votes') }, io)
     }
     if (cmd === 'verify-head') return await cmdVerifyHead({ tested: strFlag(flags.tested), branch: branchOf() }, io)
+    if (cmd === 'open-items') return cmdOpenItems({ skipped: strFlag(flags.skipped) }, io)
   } catch (e) {
     err(scrub(`forge-qa: ${cmd} failed: ${e?.stack ?? e}
 `))
@@ -218,6 +230,7 @@ function failed(cmd, e, { io, cfg, flags }) {
   if (cmd === 'refute') { io.emit({ ok: false, reason }); return 2 }
   if (cmd === 'verify-head') { io.emit({ ok: false, reason, offending: [] }); return 1 }
   if (cmd === 'routes') return io.emit({ routes: cfg.qa.routes, open: [], notCovered: [], warnings: [reason] })
+  if (cmd === 'open-items') return io.emit({ added: [], warnings: [reason] })
   if (cmd === 'run') return emitRunSkip(io, cfg, { branch: strFlag(flags.branch), sha: strFlag(flags.sha), reason })
   return emitSkip(io, cfg, { branch: strFlag(flags.branch), result: skip(strFlag(flags.sha), reason) })
 }
