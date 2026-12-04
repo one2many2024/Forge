@@ -386,3 +386,16 @@ test('git that cannot run → unavailable naming git, not an empty-diff ok; mode
   assert.deepEqual(r.env.findings, [])
   assert.equal(apiCalls.length, calls, 'the model must not be called')
 })
+
+test('--base naming a ref that does not exist → unavailable naming the base, not an empty-diff ok; model not called', async () => {
+  // Neither a local nor an origin/ ref of this name exists, so `git diff` fails; that must not
+  // read as a clean review.
+  const calls = apiCalls.length
+  const r = await runScript(['--mode', 'review', '--base', 'does-not-exist'], { env: { FORGE_CODEX: 'api', OPENAI_API_KEY: KEY } })
+  assert.equal(r.code, 0)
+  assert.equal(r.env.status, 'unavailable')
+  assert.match(r.env.reason, /base ref/)
+  assert.match(r.env.reason, /does-not-exist/)
+  assert.deepEqual(r.env.findings, [])
+  assert.equal(apiCalls.length, calls, 'the model must not be called')
+})
