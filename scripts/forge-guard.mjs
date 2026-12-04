@@ -33,7 +33,6 @@ import { pathToFileURL } from 'node:url'
 export const MAX_UNWRAP_DEPTH = 4
 export const UNATTENDED_MAX_AGE_MS = 6 * 60 * 60 * 1000
 export const MARKER_REL = '.a5c/forge/unattended'
-export const KEYWORD_RE = /\b(rm|git|psql|mysql|sqlite3|prisma|supabase|vercel|eval|drop|truncate|delete)\b|--?(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)\b|--recursive|--force|--prod|production/i
 
 const rule = (id, decision, summary) => Object.freeze({ id, decision, summary })
 export const RULES = Object.freeze([
@@ -41,7 +40,7 @@ export const RULES = Object.freeze([
   rule('rm-rf-repo-root', 'ask', 'recursive rm of the repo root itself (., ./, $PWD, ./*, *)'),
   rule('rm-rf-git-dir', 'ask', 'recursive rm of .git or anything inside it'),
   rule('rm-rf-outside', 'deny', 'recursive rm of /, a drive root, ~, $HOME, %USERPROFILE%, .. or any path outside the repo'),
-  rule('rm-rf-unresolved', 'ask', 'recursive rm of a target with an unresolved variable, substitution, ~user, drive-relative path or a glob before ..'),
+  rule('rm-rf-unresolved', 'ask', 'recursive rm of a target with an unresolved variable, substitution, ~user, drive-relative path, a .. in or after a glob or brace, or a relative path after an unfollowable cd'),
   rule('rm-rf-no-repo', 'ask', 'recursive rm outside any git repository'),
   rule('git-push-mirror', 'deny', 'git push --mirror, with or without force (it can delete remote branches)'),
   rule('git-push-all-force', 'deny', 'git push --all with force'),
@@ -63,6 +62,7 @@ export const RULES = Object.freeze([
   rule('unwrap-depth', 'ask', `wrapping (bash -c, eval, $( )) nested deeper than ${MAX_UNWRAP_DEPTH}`),
   rule('unparsable', 'ask', 'unbalanced quotes or an unterminated substitution'),
   rule('unterminated-heredoc', 'ask', 'a heredoc with no terminator'),
+  rule('shell-stdin', 'ask', 'a shell reading its script from a pipe whose text is not a literal echo or printf'),
   rule('none', 'allow', 'nothing matched'),
 ])
 
@@ -71,6 +71,29 @@ const SUBST = '\u0000SUBST\u0000'
 const RANK = { allow: 0, ask: 1, deny: 2 }
 const ALLOW_NONE = Object.freeze({ decision: 'allow', rule: 'none', reason: 'no rule matched' })
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
+const PIPE_IN_MAX = 64 * 1024
+const KEYWORD_WORDS = new Set(['rm', 'git', 'psql', 'mysql', 'mariadb', 'sqlite3', 'prisma', 'supabase', 'vercel', 'eval',
+  'drop', 'truncate', 'delete', 'recursive', 'force', 'prod', ...SHELLS])
+
+// One linear token pass (no backtracking regex): a keyword word, a mention of production, or a
+// flag such as -rf / -fr / --rf whose letters include both r and f.
+function tokenHit(text) {
+  const lower = text.toLowerCase()
+  if (lower.includes('production')) return true
+  for (const w of lower.split(/[^a-z0-9_]+/)) if (KEYWORD_WORDS.has(w)) return true
+  for (const chunk of lower.split(/[^a-z0-9_-]+/)) {
+    const parts = chunk.split('-')
+    for (let j = 1; j < parts.length; j++) if (parts[j].includes('r') && parts[j].includes('f')) return true
+  }
+  return false
+}
+
+// Does the text mention a rule keyword? Also tested with quotes and backslashes removed, so a
+// quote-split name such as r''m or g\it is not skipped.
+export function hasKeyword(text) {
+  const s = String(text ?? '')
+  return tokenHit(s) || tokenHit(s.replace(/['"\\]/g, ''))
+}
 const SQL_EXECUTORS = new Set(['psql', 'mysql', 'mariadb', 'sqlite3'])
 const PROTECTED_BRANCH_RE = /^(main|master)$/i
 const DRIVE_RE = /^[A-Za-z]:[\\/]/
@@ -114,14 +137,16 @@ function scanBacktickEnd(src, i) {
 }
 
 // Split shell text into simple-command segments. Never throws on malformed input.
-// Returns { segments: [{ argv, raw, heredoc, pipeIn }], nested: [string], unparsable, unterminatedHeredoc }.
+// Returns { segments: [{ argv, raw, heredoc, pipeFrom }], nested: [string], unparsable, unterminatedHeredoc }.
+// pipeFrom is the segment piping into this one (`a | b`), or null; pipeText() renders the chain.
+// When the text is unparsable, the segments ended before the bad quote are still returned.
 export function splitCommand(src) {
   const text = String(src ?? '')
   const segments = []
   const nested = []
   const st = { unparsable: false, unterminatedHeredoc: false }
-  const newSeg = (start, pipeIn) => ({ argv: [], raw: '', heredoc: '', pipeIn, start })
-  let seg = newSeg(0, '')
+  const newSeg = (start, pipeFrom) => ({ argv: [], raw: '', heredoc: '', pipeFrom, start })
+  let seg = newSeg(0, null)
   let word = null
   let wordQuoted = false
   let pending = null // 'skip' (redirect target) | 'delim' (heredoc) | 'herestring'
@@ -145,8 +170,7 @@ export function splitCommand(src) {
     pending = null
     seg.raw = text.slice(seg.start, at).trim()
     if (seg.argv.length || seg.heredoc) segments.push(seg)
-    const pipeIn = op === '|' || op === '|&' ? (seg.pipeIn ? `${seg.pipeIn} | ` : '') + seg.raw : ''
-    seg = newSeg(next, pipeIn)
+    seg = newSeg(next, op === '|' || op === '|&' ? seg : null)
   }
   const add = (s) => { word = (word ?? '') + s }
   const readHeredocs = (from) => {
@@ -234,7 +258,10 @@ export function splitCommand(src) {
     }
     add(c); i++
   }
-  if (!st.unparsable) {
+  if (st.unparsable) {
+    word = null // drop the half-read word; the words before it still form a segment
+    endSeg(';', i, i)
+  } else {
     endSeg(';', text.length, text.length)
     if (heredocs.length) st.unterminatedHeredoc = true
   }
@@ -274,6 +301,19 @@ export function splitCommand(src) {
   }
 }
 
+// The raw text of the pipeline feeding `seg` (`a | b | seg` → "a | b"), capped at the last
+// PIPE_IN_MAX characters. Built on demand so a long pipeline does not copy its prefix per stage.
+export function pipeText(seg) {
+  const parts = []
+  let size = 0
+  for (let s = seg.pipeFrom; s && size < PIPE_IN_MAX; s = s.pipeFrom) {
+    parts.push(s.raw)
+    size += s.raw.length + 3
+  }
+  const out = parts.reverse().join(' | ')
+  return out.length > PIPE_IN_MAX ? out.slice(-PIPE_IN_MAX) : out
+}
+
 // ── prefixes ─────────────────────────────────────────────────────────────────
 
 const cmdName = (w) => String(w).split(/[\\/]/).pop().replace(/\.exe$/i, '').toLowerCase()
@@ -290,40 +330,62 @@ function skipOptions(argv, k, valued = new Set()) {
   return k
 }
 
-// Strip VAR=value assignments and the wrappers that run their arguments as the command
-// (sudo, command, time, nohup, exec, env, npx, bunx, pnpm dlx/exec, yarn dlx). `command -v` and
-// `command -V` only look a name up, so they return [] (nothing runs).
-export function stripPrefixes(argv) {
-  let a = argv.slice()
-  for (let pass = 0; pass < 10 && a.length; pass++) {
-    const before = a.length
-    while (a.length && ASSIGN_RE.test(a[0])) a = a.slice(1)
-    if (!a.length) break
-    const name = cmdName(a[0])
-    if (name === 'sudo') a = a.slice(skipOptions(a, 1, SUDO_VALUE))
-    else if (name === 'command') {
-      if (a[1] === '-v' || a[1] === '-V') return []
-      a = a.slice(a[1] === '-p' ? 2 : 1)
-    } else if (name === 'time') a = a.slice(a[1] === '-p' ? 2 : 1)
-    else if (name === 'nohup') a = a.slice(1)
-    else if (name === 'exec') a = a.slice(skipOptions(a, 1, new Set(['-a'])))
-    else if (name === 'env') {
-      let k = 1
-      while (k < a.length) {
-        const w = a[k]
-        if (w === '--') { k++; break }
-        if (w === '-u' || w === '--unset' || w === '-C' || w === '--chdir' || w === '-S' || w === '--split-string') { k += 2; continue }
-        if (w.startsWith('-') || ASSIGN_RE.test(w)) { k++; continue }
-        break
-      }
-      a = a.slice(k)
-    } else if (name === 'npx') a = a.slice(skipOptions(a, 1, new Set(['-p', '--package', '-c', '--call'])))
-    else if (name === 'bunx') a = a.slice(skipOptions(a, 1))
-    else if (name === 'pnpm' && (a[1] === 'dlx' || a[1] === 'exec')) a = a.slice(skipOptions(a, 2, new Set(['--package'])))
-    else if (name === 'yarn' && a[1] === 'dlx') a = a.slice(skipOptions(a, 2, new Set(['-p', '--package'])))
-    if (a.length === before) break
+// Shell reserved words that can open a simple command (`if x; then rm …`, `do rm …`, `! rm …`).
+const RESERVED = new Set(['if', 'then', 'do', 'else', 'elif', 'while', 'until', '!', '{', '}'])
+const NPX_VALUE = new Set(['-p', '--package', '-c', '--call'])
+const NPM_EXEC_VALUE = new Set(['-p', '--package', '-c', '--call', '-w', '--workspace'])
+// `vercel@latest` → `vercel`, `@scope/pkg@1.2` → `@scope/pkg`; a bare `@scope/pkg` is kept.
+const stripVersion = (w) => w.replace(/^(@?[^@]+)@[^/]*$/, '$1')
+
+function skipEnv(a, k) {
+  while (k < a.length) {
+    const w = a[k]
+    if (w === '--') return k + 1
+    if (w === '-u' || w === '--unset' || w === '-C' || w === '--chdir' || w === '-S' || w === '--split-string') { k += 2; continue }
+    if (w.startsWith('-') || ASSIGN_RE.test(w)) { k++; continue }
+    break
   }
-  return a
+  return k
+}
+
+// Index just past the prefix at a[k] ({ k, pkg } where pkg = it runs a package by name), or null
+// when a[k] is not a prefix. `command -v` / `-V` only look a name up: { k: -1 } (nothing runs).
+function prefixEnd(a, k) {
+  const name = cmdName(a[k])
+  const next = a[k + 1]
+  if (name === 'sudo') return { k: skipOptions(a, k + 1, SUDO_VALUE) }
+  if (name === 'command') return next === '-v' || next === '-V' ? { k: -1 } : { k: k + (next === '-p' ? 2 : 1) }
+  if (name === 'time') return { k: k + (next === '-p' ? 2 : 1) }
+  if (name === 'nohup') return { k: k + 1 }
+  if (name === 'exec') return { k: skipOptions(a, k + 1, new Set(['-a'])) }
+  if (name === 'env') return { k: skipEnv(a, k + 1) }
+  if (name === 'npx') return { k: skipOptions(a, k + 1, NPX_VALUE), pkg: true }
+  if (name === 'bunx') return { k: skipOptions(a, k + 1), pkg: true }
+  if (name === 'pnpm' && (next === 'dlx' || next === 'exec')) return { k: skipOptions(a, k + 2, new Set(['--package'])), pkg: true }
+  if (name === 'yarn' && next === 'dlx') return { k: skipOptions(a, k + 2, new Set(['-p', '--package'])), pkg: true }
+  if (name === 'npm' && (next === 'exec' || next === 'x')) return { k: skipOptions(a, k + 2, NPM_EXEC_VALUE), pkg: true }
+  return null
+}
+
+// Strip VAR=value assignments, shell reserved words and the wrappers that run their arguments as
+// the command (sudo, command, time, nohup, exec, env, npx, bunx, pnpm dlx/exec, yarn dlx, npm
+// exec). A package runner's `@version` suffix is dropped from the name it runs. `command -v` and
+// `command -V` only look a name up, so they return [] (nothing runs). Never mutates `argv`.
+export function stripPrefixes(argv) {
+  let k = 0
+  let pkg = false
+  for (let pass = 0; pass < 32 && k < argv.length; pass++) {
+    const start = k
+    while (k < argv.length && (ASSIGN_RE.test(argv[k]) || RESERVED.has(argv[k]))) k++
+    if (k >= argv.length) break
+    const end = prefixEnd(argv, k)
+    if (end && end.k === -1) return []
+    if (end) { k = end.k; pkg = Boolean(end.pkg) }
+    if (k === start) break
+  }
+  const out = argv.slice(k)
+  if (pkg && out.length) out[0] = stripVersion(out[0])
+  return out
 }
 
 // ── paths ────────────────────────────────────────────────────────────────────
@@ -403,20 +465,13 @@ export function isInside(p, root, ctx = {}) {
 
 const isFsRoot = (p) => p === '/' || /^[A-Z]:\/$/i.test(p)
 
-// Classify one rm/find target: inside | root | git | outside | unresolved | norepo.
-function targetClass(word, ctx) {
-  const expanded = expandWord(word, ctx)
-  if (expanded === null) return 'unresolved'
-  const win = isWinMode(ctx, expanded)
-  const s = win ? expanded.replace(/\\/g, '/') : expanded
-  let target = s
-  const parts = s.split('/')
-  const gi = parts.findIndex((part) => /[*?[{]/.test(part))
-  if (gi >= 0) {
-    if (parts.slice(gi + 1).includes('..')) return 'unresolved'
-    target = gi === 0 ? '.' : `${parts.slice(0, gi).join('/')}/`
-  }
-  const abs = toAbsolute(target, ctx, win, ctx.dirs.cwd)
+// The directories a relative path may resolve against: the session cwd, plus every directory an
+// earlier cd/pushd in the same command may have moved to (null = a cd the guard could not follow).
+const cwdsOf = (ctx) => ctx.cwds || [ctx.dirs.cwd]
+const MAX_CWDS = 8
+const SEVERITY = { inside: 0, norepo: 1, root: 2, git: 3, unresolved: 4, outside: 5 }
+
+function classOfAbs(abs, ctx, win) {
   if (abs === null) return 'unresolved'
   const { repo, home } = ctx.dirs
   if (!repo) {
@@ -427,6 +482,51 @@ function targetClass(word, ctx) {
   if (same(abs, repo, win)) return 'root'
   if (within(abs, `${repo}/.git`, win)) return 'git'
   return 'inside'
+}
+
+// Classify one rm/find target: inside | root | git | outside | unresolved | norepo. A relative
+// target takes the worst class over every possible cwd.
+function targetClass(word, ctx) {
+  const expanded = expandWord(word, ctx)
+  if (expanded === null) return 'unresolved'
+  const win = isWinMode(ctx, expanded)
+  const s = win ? expanded.replace(/\\/g, '/') : expanded
+  let target = s
+  const parts = s.split('/')
+  const gi = parts.findIndex((part) => /[*?[{]/.test(part))
+  if (gi >= 0) {
+    // `..` in or after the glob/brace component (src/{..,x}, src/*..*/x) can climb anywhere.
+    if (parts.slice(gi).some((part) => part.includes('..'))) return 'unresolved'
+    target = gi === 0 ? '.' : `${parts.slice(0, gi).join('/')}/`
+  }
+  let worst = 'inside'
+  for (const base of cwdsOf(ctx)) {
+    const c = classOfAbs(toAbsolute(target, ctx, win, base), ctx, win)
+    if (SEVERITY[c] > SEVERITY[worst]) worst = c
+  }
+  return worst
+}
+
+// The cwds after `seg` runs: a cd/pushd adds its target (resolved against each cwd), an
+// unresolvable one (a variable, `-`, popd, pushd with no directory) adds null.
+function nextCwds(argv, ctx, cwds) {
+  const name = argv.length ? cmdName(argv[0]) : ''
+  if (name !== 'cd' && name !== 'pushd' && name !== 'popd' && name !== 'chdir') return cwds
+  let k = 1
+  while (k < argv.length && /^-[LPe@n]+$/.test(argv[k])) k++
+  if (argv[k] === '--') k++
+  let dest = argv[k]
+  if (dest === undefined && (name === 'cd' || name === 'chdir')) dest = '~'
+  const add = []
+  const expanded = name === 'popd' || dest === undefined || dest === '-' ? null : expandWord(dest, ctx)
+  if (expanded === null) add.push(null)
+  else {
+    const win = isWinMode(ctx, expanded)
+    for (const base of cwds) add.push(toAbsolute(expanded, ctx, win, base))
+  }
+  const next = [...cwds]
+  for (const d of add) if (!next.includes(d)) next.push(d)
+  return next.length > MAX_CWDS ? [...next.slice(0, MAX_CWDS), null] : next
 }
 
 // ── rules ────────────────────────────────────────────────────────────────────
@@ -473,6 +573,7 @@ function rulePush(args, ctx) {
   let mirror = false
   let all = false
   let del = false
+  let repoFlag = false
   const pos = []
   for (let k = 0; k < args.length; k++) {
     const a = args[k]
@@ -483,7 +584,8 @@ function rulePush(args, ctx) {
       else if (name === '--mirror') mirror = true
       else if (name === '--all' || name === '--branches') all = true
       else if (name === '--delete') del = true
-      else if (!a.includes('=') && PUSH_VALUE.has(name)) k++
+      if (name === '--repo') repoFlag = true
+      if (!a.includes('=') && PUSH_VALUE.has(name)) k++
       continue
     }
     if (/^-[A-Za-z0-9]+$/.test(a)) {
@@ -496,7 +598,8 @@ function rulePush(args, ctx) {
   }
   if (mirror) return verdict('deny', 'git-push-mirror', 'git push --mirror can delete remote branches')
   if (all && force) return verdict('deny', 'git-push-all-force', 'git push --all with force rewrites every remote branch')
-  const refspecs = pos.slice(1)
+  // With --repo the remote is not positional, so every positional is a refspec.
+  const refspecs = repoFlag ? pos : pos.slice(1)
   for (const rs of refspecs) {
     const deleted = del ? stripHeads(rs.replace(/^\+/, '')) : rs.startsWith(':') ? stripHeads(rs.slice(1)) : null
     if (deleted !== null && PROTECTED_BRANCH_RE.test(deleted)) {
@@ -584,20 +687,22 @@ function isDestructiveSql(sql) {
   return DROP_RE.test(sql) || TRUNCATE_RE.test(sql) || sql.split(';').some((s) => DELETE_RE.test(s) && !WHERE_RE.test(s))
 }
 
-const positionals = (args) => args.filter((a) => !a.startsWith('-'))
+// `db` immediately followed by `sub`, wherever it sits: valued global flags
+// (`supabase --workdir sb db reset`) cannot push it out of place.
+const hasDbSub = (args, sub) => args.some((a, k) => a === 'db' && args[k + 1] === sub)
+
 function ruleSql(name, args, seg) {
-  const pos = positionals(args)
-  const executor = SQL_EXECUTORS.has(name) ||
-    ((name === 'supabase' || name === 'prisma') && pos[0] === 'db' && pos[1] === 'execute')
+  const executor = SQL_EXECUTORS.has(name) || ((name === 'supabase' || name === 'prisma') && hasDbSub(args, 'execute'))
   if (!executor) return null
-  const sql = [args.join(' '), seg.heredoc, seg.pipeIn].join('\n')
+  // Each argument, the heredoc and the piped-in text is its own statement source, so a WHERE in
+  // one `-c` cannot cover a DELETE in another.
+  const sql = [...args, seg.heredoc, pipeText(seg)].join(';\n')
   if (isDestructiveSql(sql)) return verdict('deny', 'sql-destructive', `${name} runs destructive SQL (DROP, TRUNCATE or DELETE without WHERE)`)
   return ALLOW_NONE
 }
 
 function ruleSupabaseReset(args) {
-  const pos = positionals(args)
-  if (pos[0] !== 'db' || pos[1] !== 'reset') return null
+  if (!hasDbSub(args, 'reset')) return null
   if (args.some((a) => a === '--linked' || a === '--db-url' || a.startsWith('--db-url='))) {
     return verdict('deny', 'supabase-reset-remote', 'supabase db reset against a remote database')
   }
@@ -627,17 +732,43 @@ function ruleVercel(args) {
 const isUnresolvedWord = (w) => w.startsWith('$') || w.includes(SUBST)
 const isSoleVariable = (w) => /^(\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}|\u0000SUBST\u0000)$/.test(w)
 
-function shellScript(argv, seg) {
+// Where a shell gets its script: { script } (-c text or a heredoc; null = none), { file: true }
+// (a script on disk, which the guard does not read) or { stdin: true } (piped in, or interactive).
+function shellInput(argv, seg) {
   let cflag = false
+  let sflag = false
   for (let k = 1; k < argv.length; k++) {
     const w = argv[k]
-    if (w === '--' || w === '-') return cflag ? argv[k + 1] ?? null : null
+    if (w === '--' || w === '-') {
+      if (cflag) return { script: argv[k + 1] ?? null }
+      if (w === '-' || sflag || argv[k + 1] === undefined) break
+      return { file: true }
+    }
     if (w === '-o' || w === '+o' || w === '-O' || w === '+O') { k++; continue }
-    if (/^-[A-Za-z]+$/.test(w)) { if (w.includes('c')) cflag = true; continue }
+    if (/^-[A-Za-z]+$/.test(w)) { if (w.includes('c')) cflag = true; if (w.includes('s')) sflag = true; continue }
     if (w.startsWith('--') || w.startsWith('+')) continue
-    return cflag ? w : null
+    if (cflag) return { script: w }
+    if (sflag) break
+    return { file: true }
   }
-  return !cflag && seg.heredoc ? seg.heredoc : null
+  if (cflag) return { script: null }
+  if (seg.heredoc) return { script: seg.heredoc }
+  return { stdin: true }
+}
+
+// A shell reading the pipe: literal echo/printf text is classified as the script; anything
+// else (cat, curl, a substitution) is opaque and asks.
+function pipedScript(seg, ctx, depth) {
+  if (!seg.pipeFrom) return ALLOW_NONE
+  const up = stripPrefixes(seg.pipeFrom.argv)
+  const name = up.length ? cmdName(up[0]) : ''
+  let words = up.slice(1)
+  if ((name === 'echo' || name === 'printf') && !words.some((w) => w.includes(SUBST))) {
+    if (name === 'echo') while (words.length && /^-[neE]+$/.test(words[0])) words = words.slice(1)
+    const text = words.join(' ').replace(/\\n/g, '\n').replace(/\\t/g, '\t')
+    return classifyText(text, ctx, depth + 1)
+  }
+  return verdict('ask', 'shell-stdin', `${name || 'a command'} pipes a script into a shell, and the guard cannot see it`)
 }
 
 function classifySegment(seg, ctx, depth) {
@@ -647,7 +778,9 @@ function classifySegment(seg, ctx, depth) {
   const name = cmdName(argv[0])
   const args = argv.slice(1)
   if (SHELLS.has(name)) {
-    const script = shellScript(argv, seg)
+    const input = shellInput(argv, seg)
+    if (input.stdin) return pipedScript(seg, ctx, depth)
+    const script = input.script ?? null
     return script === null ? ALLOW_NONE : classifyText(script, ctx, depth + 1)
   }
   if (name === 'eval') {
@@ -669,10 +802,17 @@ function classifySegment(seg, ctx, depth) {
 function classifyText(text, ctx, depth) {
   if (depth > MAX_UNWRAP_DEPTH) return verdict('ask', 'unwrap-depth', `the command is wrapped more than ${MAX_UNWRAP_DEPTH} levels deep`)
   const parsed = splitCommand(text)
-  if (parsed.unparsable) return verdict('ask', 'unparsable', 'unbalanced quotes or an unterminated substitution')
-  if (parsed.unterminatedHeredoc) return verdict('ask', 'unterminated-heredoc', 'a heredoc has no terminator')
+  // An unparsable or unterminated text asks, but an earlier deny still wins (strictest wins).
   let best = ALLOW_NONE
-  for (const seg of parsed.segments) best = stricter(best, classifySegment(seg, ctx, depth))
+  if (parsed.unparsable) best = verdict('ask', 'unparsable', 'unbalanced quotes or an unterminated substitution')
+  else if (parsed.unterminatedHeredoc) best = verdict('ask', 'unterminated-heredoc', 'a heredoc has no terminator')
+  let segCtx = ctx
+  for (const seg of parsed.segments) {
+    best = stricter(best, classifySegment(seg, segCtx, depth))
+    const cwds = cwdsOf(segCtx)
+    const next = nextCwds(stripPrefixes(seg.argv), segCtx, cwds)
+    if (next !== cwds) segCtx = { ...ctx, cwds: next }
+  }
   for (const body of parsed.nested) best = stricter(best, classifyText(body, ctx, depth + 1))
   return best
 }
@@ -694,29 +834,40 @@ function normaliseCtx(ctx = {}) {
 // Pure: no fs, env or spawn. ctx = { repoRoot, home, unattended, cwd?, branch?, platform? }.
 export function classify(command, ctx) {
   const text = typeof command === 'string' ? command : ''
-  if (!KEYWORD_RE.test(text)) return { ...ALLOW_NONE }
+  if (!hasKeyword(text)) return { ...ALLOW_NONE }
   const c = normaliseCtx(ctx)
   const r = classifyText(text, c, 0)
-  if (r.decision === 'ask' && c.unattended) return verdict('deny', r.rule, UNATTENDED_PREFIX + r.reason)
-  return { ...r }
+  const reason = r.reason.split(SUBST).join('$(…)')
+  if (r.decision === 'ask' && c.unattended) return verdict('deny', r.rule, UNATTENDED_PREFIX + reason)
+  return verdict(r.decision, r.rule, reason)
 }
 
 // ── hook runner ──────────────────────────────────────────────────────────────
 
-export function isUnattended(markerPath, nowMs, statFn = fs.statSync) {
+const oneLine = (v) => String(v).replace(/\r?\n/g, ' ').trim()
+const errText = (e) => oneLine((e && e.message) || e)
+const defaultWarn = (line) => process.stderr.write(`${line}\n`)
+
+// A marker that cannot be stat'ed for any reason other than ENOENT is reported once through
+// `warn`, and the run is treated as attended (asks stay asks).
+export function isUnattended(markerFile, nowMs, statFn = fs.statSync, warn = defaultWarn) {
   try {
-    return nowMs - statFn(markerPath).mtimeMs < UNATTENDED_MAX_AGE_MS
-  } catch {
-    return false // no marker (or unreadable): not an unattended run
+    return nowMs - statFn(markerFile).mtimeMs < UNATTENDED_MAX_AGE_MS
+  } catch (e) {
+    if (!e || e.code !== 'ENOENT') {
+      warn(`forge-guard: unattended-marker check degraded (${(e && e.code) || 'error'}): ${errText(e)}; asks stay asks`)
+    }
+    return false
   }
 }
 
-// `git rev-parse --show-toplevel --abbrev-ref HEAD`. In a repo with no commits git prints the
-// toplevel and then fails on HEAD; the toplevel is still usable, the branch is not.
+// The one git helper: `git rev-parse --show-toplevel --abbrev-ref HEAD`. In a repo with no
+// commits git prints the toplevel and then fails on HEAD; the toplevel is still usable, the
+// branch is not. stderr is captured so a failure can say why.
 function defaultGit(cwd) {
   try {
     return execFileSync('git', ['rev-parse', '--show-toplevel', '--abbrev-ref', 'HEAD'],
-      { cwd, encoding: 'utf8', timeout: 2000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      { cwd, encoding: 'utf8', timeout: 2000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   } catch (e) {
     const first = String(e.stdout || '').split(/\r?\n/)[0].trim()
     if (first) return `${first}\n`
@@ -724,22 +875,36 @@ function defaultGit(cwd) {
   }
 }
 
+// "Not in a repo" is a normal answer, not a fault: git missing (ENOENT) or "not a git repository".
+const isNotRepo = (e) => Boolean(e) && (e.code === 'ENOENT' ||
+  /not a git repository/i.test(`${e.message || ''} ${e.stderr || ''}`))
+
 const SILENT = Object.freeze({ code: 0, stdout: '', stderr: '' })
 
-function readRepo(git, cwd) {
+function readRepo(git, cwd, warn) {
   try {
     const lines = String(git(cwd)).split(/\r?\n/)
     return { repoRoot: lines[0].trim() || null, branch: (lines[1] || '').trim() || null }
-  } catch {
-    return { repoRoot: null, branch: null } // not a git repo: classify treats both as unreadable
+  } catch (e) {
+    if (!isNotRepo(e)) {
+      warn(`forge-guard: git repo check degraded (${(e && e.code) || 'error'}): ${errText(e)}; marker and forge.json checks skipped`)
+    }
+    return { repoRoot: null, branch: null } // classify treats both as unreadable
   }
 }
 
-function guardDisabledByConfig(repoRoot, readFileFn) {
+function guardDisabledByConfig(repoRoot, readFileFn, warn) {
+  const file = path.join(repoRoot, '.a5c', 'forge.json')
+  let text
+  try { text = readFileFn(file) } catch (e) {
+    if (!e || e.code !== 'ENOENT') warn(`forge-guard: .a5c/forge.json check degraded (${(e && e.code) || 'error'}): ${errText(e)}; the guard stays on`)
+    return false
+  }
   try {
-    return JSON.parse(readFileFn(path.join(repoRoot, '.a5c', 'forge.json'))).guard === false
-  } catch {
-    return false // missing or invalid forge.json: the guard stays on
+    return JSON.parse(text).guard === false
+  } catch (e) {
+    warn(`forge-guard: .a5c/forge.json check degraded (invalid JSON): ${errText(e)}; the guard stays on`)
+    return false
   }
 }
 
@@ -753,29 +918,33 @@ export function runHook(opts = {}) {
     git = defaultGit,
     classifyFn = classify,
   } = opts
+  const warnings = []
+  const warn = (line) => { warnings.push(`${oneLine(line)}\n`) }
   try {
     const input = JSON.parse(stdinText)
     if (!input || input.tool_name !== 'Bash') return { ...SILENT }
     const command = input.tool_input && input.tool_input.command
     if (typeof command !== 'string' || !command.trim()) return { ...SILENT }
     if (String(env.FORGE_GUARD ?? '').trim().toLowerCase() === 'off') return { ...SILENT }
-    if (!KEYWORD_RE.test(command)) return { ...SILENT }
+    if (!hasKeyword(command)) return { ...SILENT }
     const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd()
-    const { repoRoot, branch } = readRepo(git, cwd)
-    if (repoRoot && guardDisabledByConfig(repoRoot, readFileFn)) return { ...SILENT }
-    const unattended = Boolean(repoRoot) && isUnattended(path.join(repoRoot, MARKER_REL), now, statFn)
+    const { repoRoot, branch } = readRepo(git, cwd, warn)
+    if (repoRoot && guardDisabledByConfig(repoRoot, readFileFn, warn)) return { ...SILENT, stderr: warnings.join('') }
+    const unattended = Boolean(repoRoot) && isUnattended(markerPath(repoRoot), now, statFn, warn)
     const home = env.HOME || env.USERPROFILE || os.homedir()
     const r = classifyFn(command, { repoRoot, home, unattended, cwd, branch, platform: process.platform })
-    if (!r || (r.decision !== 'ask' && r.decision !== 'deny')) return { ...SILENT }
+    if (!r || typeof r !== 'object' || !Object.hasOwn(RANK, r.decision)) {
+      throw new Error(`invalid verdict ${String(JSON.stringify(r))}`)
+    }
+    if (r.decision === 'allow') return { ...SILENT, stderr: warnings.join('') }
     const out = { hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: r.decision,
       permissionDecisionReason: `forge-guard [${r.rule}]: ${r.reason}`,
     } }
-    return { code: 0, stdout: `${JSON.stringify(out)}\n`, stderr: '' }
+    return { code: 0, stdout: `${JSON.stringify(out)}\n`, stderr: warnings.join('') }
   } catch (e) {
-    const msg = String((e && e.message) || e).replace(/\r?\n/g, ' ')
-    return { code: 0, stdout: '', stderr: `forge-guard: error, allowed: ${msg}\n` }
+    return { code: 0, stdout: '', stderr: `${warnings.join('')}forge-guard: error, allowed: ${errText(e)}\n` }
   }
 }
 
@@ -783,31 +952,63 @@ export function runHook(opts = {}) {
 
 const markerPath = (repoRoot) => path.join(repoRoot, ...MARKER_REL.split('/'))
 
-export function markUnattended(repoRoot, fsImpl = fs) {
-  const dir = path.dirname(markerPath(repoRoot))
-  fsImpl.mkdirSync(dir, { recursive: true })
-  const id = `ship-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
-  fsImpl.writeFileSync(markerPath(repoRoot), `run=${id}\nstarted=${new Date().toISOString()}\n`)
-  const gi = path.join(dir, '.gitignore')
-  let existing = null
-  try { existing = fsImpl.readFileSync(gi, 'utf8') } catch (e) { if (e.code !== 'ENOENT') throw e }
-  if (existing === null) {
-    fsImpl.writeFileSync(gi, '# Forge run files that stay out of git.\nunattended\n')
-  } else if (!existing.split(/\r?\n/).some((l) => l.trim() === 'unattended')) {
-    fsImpl.writeFileSync(gi, `${existing}${existing && !existing.endsWith('\n') ? '\n' : ''}unattended\n`)
+// Errors from the marker CLI name the path they were about, even when fs left it off.
+function withPath(e, p) {
+  if (e && typeof e === 'object' && !e.path) e.path = p
+  return e
+}
+
+function refuseSymlink(p, fsImpl) {
+  let st
+  try { st = fsImpl.lstatSync(p) } catch (e) {
+    if (e && e.code === 'ENOENT') return
+    throw withPath(e, p)
   }
+  if (st.isSymbolicLink()) {
+    const e = new Error(`refusing to write through a symlink: ${p}`)
+    e.code = 'ESYMLINK'
+    e.path = p
+    throw e
+  }
+}
+
+function ensureIgnored(gi, fsImpl) {
+  let existing = null
+  try { existing = fsImpl.readFileSync(gi, 'utf8') } catch (e) { if (e.code !== 'ENOENT') throw withPath(e, gi) }
+  try {
+    if (existing === null) {
+      fsImpl.writeFileSync(gi, '# Forge run files that stay out of git.\nunattended\n')
+    } else if (!existing.split(/\r?\n/).some((l) => l.trim() === 'unattended')) {
+      fsImpl.writeFileSync(gi, `${existing}${existing && !existing.endsWith('\n') ? '\n' : ''}unattended\n`)
+    }
+  } catch (e) { throw withPath(e, gi) }
+}
+
+// The .gitignore entry is written BEFORE the marker, so a failure there leaves no orphan marker.
+// Neither file is written through a symlink.
+export function markUnattended(repoRoot, fsImpl = fs) {
+  const marker = markerPath(repoRoot)
+  const dir = path.dirname(marker)
+  const gi = path.join(dir, '.gitignore')
+  try { fsImpl.mkdirSync(dir, { recursive: true }) } catch (e) { throw withPath(e, dir) }
+  refuseSymlink(gi, fsImpl)
+  refuseSymlink(marker, fsImpl)
+  ensureIgnored(gi, fsImpl)
+  const id = `ship-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
+  try { fsImpl.writeFileSync(marker, `run=${id}\nstarted=${new Date().toISOString()}\n`) } catch (e) { throw withPath(e, marker) }
   return id
 }
 
 function clearStatus(repoRoot, runId, fsImpl) {
+  const marker = markerPath(repoRoot)
   let body
-  try { body = fsImpl.readFileSync(markerPath(repoRoot), 'utf8') } catch (e) {
+  try { body = fsImpl.readFileSync(marker, 'utf8') } catch (e) {
     if (e.code === 'ENOENT') return 'none'
-    throw e
+    throw withPath(e, marker)
   }
   const m = /^run=(.*)$/m.exec(body)
   if (!m || m[1].trim() !== runId) return 'other'
-  fsImpl.unlinkSync(markerPath(repoRoot))
+  try { fsImpl.unlinkSync(marker) } catch (e) { throw withPath(e, marker) }
   return 'cleared'
 }
 
@@ -817,26 +1018,29 @@ export function clearUnattended(repoRoot, runId, fsImpl = fs) {
 
 function repoTop(cwd) {
   try {
-    return execFileSync('git', ['rev-parse', '--show-toplevel'],
-      { cwd, encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
-  } catch {
-    return null
+    return String(defaultGit(cwd)).split(/\r?\n/)[0].trim() || null
+  } catch (e) {
+    if (isNotRepo(e)) return null
+    throw withPath(e, cwd)
   }
 }
 
+// The marker CLI ship.md calls. Returns the process exit code: unlike the hook it does NOT fail
+// open, so ship.md can see a failure. Outside a repo --mark-unattended prints no run id and
+// exits 0 (pinned by tests/forge-guard.test.mjs); ship.md stops when no run id is printed.
 function markerCli(args) {
-  const repoRoot = repoTop(process.cwd())
   const mark = args[0] === '--mark-unattended'
+  const repoRoot = repoTop(process.cwd())
   if (!repoRoot) {
     process.stderr.write(`forge-guard: not a git repo; unattended marker not ${mark ? 'set' : 'cleared'}\n`)
-    return
+    return mark ? 0 : 1
   }
   if (mark) {
     process.stdout.write(`FORGE_UNATTENDED_RUN_ID=${markUnattended(repoRoot)}\n`)
-    return
+    return 0
   }
   const id = args[1]
-  if (!id) { process.stderr.write('forge-guard: --clear-unattended needs the run id printed by --mark-unattended\n'); return }
+  if (!id) { process.stderr.write('forge-guard: --clear-unattended needs the run id printed by --mark-unattended\n'); return 1 }
   const status = clearStatus(repoRoot, id, fs)
   const lines = {
     cleared: 'forge-guard: unattended marker cleared',
@@ -844,6 +1048,7 @@ function markerCli(args) {
     none: 'forge-guard: no marker',
   }
   process.stdout.write(`${lines[status]}\n`)
+  return 0
 }
 
 async function readStdin() {
@@ -852,21 +1057,25 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+const isMarkerCli = (args) => args[0] === '--mark-unattended' || args[0] === '--clear-unattended'
+
+// Returns the exit code. The hook path always exits 0 (fail-open); the marker CLI does not.
 async function main(args) {
-  if (args[0] === '--mark-unattended' || args[0] === '--clear-unattended') {
-    try { markerCli(args) } catch (e) {
-      process.stderr.write(`forge-guard: ${String((e && e.message) || e).replace(/\r?\n/g, ' ')}\n`)
+  if (isMarkerCli(args)) {
+    try { return markerCli(args) } catch (e) {
+      process.stderr.write(`forge-guard: ${errText(e)} (code=${(e && e.code) || 'none'}, path=${(e && e.path) || 'none'})\n`)
+      return 1
     }
-    return
   }
   let stdinText
   try { stdinText = await readStdin() } catch (e) {
-    process.stderr.write(`forge-guard: error, allowed: ${String((e && e.message) || e).replace(/\r?\n/g, ' ')}\n`)
-    return
+    process.stderr.write(`forge-guard: error, allowed: ${errText(e)}\n`)
+    return 0
   }
   const r = runHook({ stdinText })
   if (r.stdout) process.stdout.write(r.stdout)
   if (r.stderr) process.stderr.write(r.stderr)
+  return 0
 }
 
 function isEntryPoint() {
@@ -876,5 +1085,12 @@ function isEntryPoint() {
 }
 
 if (isEntryPoint()) {
-  main(process.argv.slice(2)).finally(() => { process.exitCode = 0 })
+  const args = process.argv.slice(2)
+  main(args).then(
+    (code) => { process.exitCode = code },
+    (e) => {
+      process.stderr.write(`forge-guard: error${isMarkerCli(args) ? '' : ', allowed'}: ${errText(e)}\n`)
+      process.exitCode = isMarkerCli(args) ? 1 : 0
+    },
+  )
 }

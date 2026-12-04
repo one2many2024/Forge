@@ -253,10 +253,16 @@ Forge calls the Codex CLI or the OpenAI API directly and does not bundle the plu
 - **Fail-open:** any error inside the hook allows the command and prints one stderr line,
   `forge-guard: error, allowed: <message>`. A broken guard never blocks every Bash call.
 
-Commands are split on `;`, `&&`, `||`, `|` and newlines, and the strictest decision wins. `bash -c`,
-`sh -c`, `eval`, `$( … )`, backticks and heredocs fed to a shell are unwrapped (up to 4 levels).
-Leading `VAR=value` and the prefixes `sudo`, `command`, `time`, `nohup`, `exec`, `env`, `npx`,
-`bunx`, `pnpm dlx`, `pnpm exec` and `yarn dlx` are stripped. Paths resolve against the repo root and
+Commands are split on `;`, `&&`, `||`, `|` and newlines, and the strictest decision wins, even when a
+later part does not parse. `bash -c`, `sh -c`, `eval`, `$( … )`, backticks and heredocs fed to a
+shell are unwrapped (up to 4 levels). A shell reading its script from a pipe is classified only
+when the piped text is a literal `echo` / `printf`; any other source (`cat x.sh | sh`,
+`curl … | bash`) asks (`shell-stdin`). Leading `VAR=value`, shell reserved words (`if`, `then`,
+`do`, `else`, `elif`, `while`, `until`, `!`, `{`) and the prefixes `sudo`, `command`, `time`,
+`nohup`, `exec`, `env`, `npx`, `bunx`, `pnpm dlx`, `pnpm exec`, `yarn dlx` and `npm exec` are
+stripped, along with a package's `@version` (`npx vercel@latest`). A `cd` / `pushd` earlier in
+the command is followed: later relative paths are checked against every directory it may have
+moved to, and one the guard cannot follow (a variable, `cd -`, `popd`) makes them ask. Paths resolve against the repo root and
 the session's cwd, including Windows forms (`C:\…`, `/c/…`, `%USERPROFILE%`; letter case is ignored).
 
 | Rule | Decision | Matches |
@@ -265,7 +271,7 @@ the session's cwd, including Windows forms (`C:\…`, `/c/…`, `%USERPROFILE%`;
 | `rm-rf-repo-root` | ask | the same, targeting the repo root (`.`, `./`, `$PWD`, `./*`, `*`) |
 | `rm-rf-git-dir` | ask | the same, targeting `.git` or anything inside it |
 | `rm-rf-outside` | deny | the same, targeting `/`, a drive root, `~`, `$HOME`, `%USERPROFILE%`, `..` or any path outside the repo |
-| `rm-rf-unresolved` | ask | the same, with a variable, `$( … )`, `~user`, drive-relative `C:foo` or a glob before `..` in a target |
+| `rm-rf-unresolved` | ask | the same, with a variable, `$( … )`, `~user`, drive-relative `C:foo`, a `..` in or after a glob or brace (`src/{..,x}`), or a relative path after a `cd` the guard cannot follow |
 | `rm-rf-no-repo` | ask | the same, outside any git repo (deny still applies to `/`, `~` and their ancestors) |
 | `git-push-mirror` | deny | `git push --mirror`, with or without force |
 | `git-push-all-force` | deny | `git push --all` with force |
@@ -287,6 +293,7 @@ the session's cwd, including Windows forms (`C:\…`, `/c/…`, `%USERPROFILE%`;
 | `unwrap-depth` | ask | wrapping nested deeper than 4 levels |
 | `unparsable` | ask | unbalanced quotes or an unterminated substitution, in a command that mentions a rule keyword |
 | `unterminated-heredoc` | ask | a heredoc with no terminator, in a command that mentions a rule keyword |
+| `shell-stdin` | ask | a shell reading its script from a pipe whose source is not a literal `echo` / `printf` (`cat x.sh | sh`, `curl … | bash`) |
 | `none` | allow | nothing matched |
 
 **It is a net for common destructive commands, not a sandbox.** Limits:

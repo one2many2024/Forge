@@ -27,6 +27,10 @@ If the task portion is empty, ask the user for the task prompt and stop.
   `node "<this plugin>/scripts/forge-guard.mjs" --mark-unattended` and keep the printed
   `FORGE_UNATTENDED_RUN_ID`. The marker is `.a5c/forge/unattended`. It is git-ignored, and the
   guard ignores it once its mtime is over 6 hours old, which covers a crashed session.
+  If that step exits non-zero, or prints no `FORGE_UNATTENDED_RUN_ID` (for example outside a
+  git repo), **stop**: tell the user the marker could not be set, show its stderr line, and do
+  not invoke the Workflow, because an unattended run without the marker leaves the guard's asks
+  with nobody to answer them.
   `forge-auto.js` never touches it; this command owns it.
 - **Agent-name check first.** In the main loop (the Workflow has no fs), run
   `node "<this plugin>/scripts/forge-agents-check.mjs"` and show its output verbatim. It prints
@@ -63,7 +67,10 @@ If the task portion is empty, ask the user for the task prompt and stop.
 - **After it returns** — **first, on every outcome** (success, error, budget/agent-cap abort, or
   a user abort / `TaskStop`), run
   `node "<this plugin>/scripts/forge-guard.mjs" --clear-unattended <FORGE_UNATTENDED_RUN_ID>`.
-  It removes only this run's marker and leaves another run's in place. Then surface to the user: the **PR link**, the **gap-audit** table
+  It removes only this run's marker and leaves another run's in place. If the clear step exits
+  non-zero, report that failure loudly to the user with its stderr line (code and path) and say
+  the marker at `.a5c/forge/unattended` must be removed by hand; it would otherwise turn asks into
+  denies for up to 6 hours. Then surface to the user: the **PR link**, the **gap-audit** table
   (done / consciously-omitted / open / housekeeping), the **gate status**, and whether it
   **hit the 750k cap**. Then print the **closing run-summary** by running the shipped meter
   from this plugin's `scripts/` (the Workflow can't do fs; the main loop runs it), passing the
