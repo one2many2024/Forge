@@ -21,6 +21,13 @@ If the task portion is empty, ask the user for the task prompt and stop.
 
 ## What ship does (and does NOT do)
 
+- **Unattended marker (destructive-command guard).** No one is present to answer the guard's
+  "ask" prompts during ship, so the guard turns every ask into a deny while a fresh marker exists.
+  **Before you invoke the Workflow**, run
+  `node "<this plugin>/scripts/forge-guard.mjs" --mark-unattended` and keep the printed
+  `FORGE_UNATTENDED_RUN_ID`. The marker is `.a5c/forge/unattended`. It is git-ignored, and the
+  guard ignores it once its mtime is over 6 hours old, which covers a crashed session.
+  `forge-auto.js` never touches it; this command owns it.
 - **Agent-name check first.** In the main loop (the Workflow has no fs), run
   `node "<this plugin>/scripts/forge-agents-check.mjs"` and show its output verbatim. It prints
   one ⚠️ line per user or project agent that has the same name as a bundled Forge agent (the
@@ -53,7 +60,10 @@ If the task portion is empty, ask the user for the task prompt and stop.
   else it is skipped with a reason. It is fail-open, and its findings are verified by Claude
   skeptics like every other finding. The workflow result's `codexLens` reports status, backend,
   raw → confirmed findings and plan objections.
-- **After it returns**, surface to the user: the **PR link**, the **gap-audit** table
+- **After it returns** — **first, on every outcome** (success, error, budget/agent-cap abort, or
+  a user abort / `TaskStop`), run
+  `node "<this plugin>/scripts/forge-guard.mjs" --clear-unattended <FORGE_UNATTENDED_RUN_ID>`.
+  It removes only this run's marker and leaves another run's in place. Then surface to the user: the **PR link**, the **gap-audit** table
   (done / consciously-omitted / open / housekeeping), the **gate status**, and whether it
   **hit the 750k cap**. Then print the **closing run-summary** by running the shipped meter
   from this plugin's `scripts/` (the Workflow can't do fs; the main loop runs it), passing the

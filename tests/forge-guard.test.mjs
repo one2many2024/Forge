@@ -24,9 +24,13 @@
 // evidence.json can select them with --test-name-pattern.
 //
 // @mutation-verified
-//   TODO(implementer): after the suite is green, remove the `bash -c` unwrap in classify(), watch
-//   the case "R4: G26 deny bash -c \"rm -rf $HOME\"" fail, restore it, and record here exactly
-//   what you mutated and what happened.
+//   2026-12-04, on Windows (node --test tests/forge-guard.test.mjs): in classifySegment() of
+//   scripts/forge-guard.mjs, replaced the shell unwrap
+//     `return script === null ? ALLOW_NONE : classifyText(script, ctx, depth + 1)`
+//   with `return ALLOW_NONE`, so `bash -c` / `sh -c` scripts were no longer classified. The run
+//   went from 289/289 to 277 pass, 12 fail: "R4: G26 deny bash -c \"rm -rf $HOME\"" failed (it
+//   came back allow), and so did W1, W3, W4, W5, W7, G36, G45, G81, U4, D7-12 and D7-63.
+//   Restored the line and the file was back to 289/289.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

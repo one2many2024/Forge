@@ -231,6 +231,76 @@ grade its own work. The optional cross-model lens adds a second opinion from an 
 Inspired by OpenAI's [codex-plugin-cc](https://github.com/openai/codex-plugin-cc) (Apache-2.0);
 Forge calls the Codex CLI or the OpenAI API directly and does not bundle the plugin.
 
+## Destructive-command guard
+
+**The guard runs in every Claude Code session where Forge is installed, not just Forge runs.**
+`hooks/hooks.json` registers a `PreToolUse` hook on the `Bash` tool that runs
+`scripts/forge-guard.mjs` before every Bash call. It reads the command text and answers **allow**,
+**ask** or **deny**:
+
+- **allow prints nothing** and exits 0, so your normal permission prompt still applies. The guard
+  never auto-approves a command; it only adds asks and denies.
+- **ask / deny** print the documented `hookSpecificOutput` JSON (`hookEventName: "PreToolUse"`,
+  `permissionDecision`, and a reason naming the rule, e.g. `forge-guard [rm-rf-outside]: …`).
+- **Off switches:** `FORGE_GUARD=off` in the environment, or `"guard": false` in the repo's
+  `.a5c/forge.json`. Either allows every command without classifying it. A `FORGE_GUARD=off`
+  written *inside* a command never disables it.
+- **Unattended runs:** `/forge:ship` has no one to answer an ask, so `commands/ship.md` writes
+  `.a5c/forge/unattended` (`forge-guard.mjs --mark-unattended`) before the Workflow and removes it
+  afterwards on every outcome (`--clear-unattended <run id>`, which only removes its own run's
+  marker). While that marker's mtime is under 6 hours old, every ask becomes a deny. An older marker
+  (a crashed session) is ignored. The marker is git-ignored.
+- **Fail-open:** any error inside the hook allows the command and prints one stderr line,
+  `forge-guard: error, allowed: <message>`. A broken guard never blocks every Bash call.
+
+Commands are split on `;`, `&&`, `||`, `|` and newlines, and the strictest decision wins. `bash -c`,
+`sh -c`, `eval`, `$( … )`, backticks and heredocs fed to a shell are unwrapped (up to 4 levels).
+Leading `VAR=value` and the prefixes `sudo`, `command`, `time`, `nohup`, `exec`, `env`, `npx`,
+`bunx`, `pnpm dlx`, `pnpm exec` and `yarn dlx` are stripped. Paths resolve against the repo root and
+the session's cwd, including Windows forms (`C:\…`, `/c/…`, `%USERPROFILE%`; letter case is ignored).
+
+| Rule | Decision | Matches |
+|---|---|---|
+| `rm-rf-inside` | allow | `rm` with `-r`/`-R`/`--recursive` (with or without `-f`) whose every target is strictly inside the repo and not `.git` (`rm -rf node_modules`, `rm -rf dist/*`) |
+| `rm-rf-repo-root` | ask | the same, targeting the repo root (`.`, `./`, `$PWD`, `./*`, `*`) |
+| `rm-rf-git-dir` | ask | the same, targeting `.git` or anything inside it |
+| `rm-rf-outside` | deny | the same, targeting `/`, a drive root, `~`, `$HOME`, `%USERPROFILE%`, `..` or any path outside the repo |
+| `rm-rf-unresolved` | ask | the same, with a variable, `$( … )`, `~user`, drive-relative `C:foo` or a glob before `..` in a target |
+| `rm-rf-no-repo` | ask | the same, outside any git repo (deny still applies to `/`, `~` and their ancestors) |
+| `git-push-mirror` | deny | `git push --mirror`, with or without force |
+| `git-push-all-force` | deny | `git push --all` with force |
+| `git-push-delete-protected` | deny | deleting `main`/`master` (`git push origin :main`, `--delete main`, `-d main`) |
+| `git-push-force-protected` | deny | force (`-f`, `--force`, `--force-with-lease`, `-fu`, `+refspec`) to `main`/`master`, including `HEAD:main`, `src:main`, `refs/heads/main`, and a bare `git push -f` while on `main`/`master` |
+| `git-push-force-unknown-branch` | ask | a force push with no target while the current branch can't be read (detached HEAD, not a repo) |
+| `git-push-force-other` | allow | a force push to any other branch |
+| `git-reset-hard` | ask | `git reset --hard` |
+| `git-clean-force` | ask | `git clean -f`, `--force`, `-fdx` |
+| `git-discard-worktree` | ask | `git checkout -- <paths>`, `git checkout .`, and any `git restore` that touches the worktree (not `--staged` alone) |
+| `find-delete-outside` | ask | `find … -delete` with a start path outside the repo or unresolved (inside the repo it is allowed) |
+| `xargs-rm` | ask | `xargs … rm …` |
+| `sql-destructive` | deny | `DROP TABLE/SCHEMA/DATABASE`, `TRUNCATE`, or `DELETE FROM` without `WHERE`, run through `psql`, `mysql`, `sqlite3`, `supabase db execute` or `prisma db execute` (arguments, heredoc, here-string or piped-in text). SQL words elsewhere (`grep "DROP TABLE"`, `echo`, `git log -S`) are fine |
+| `supabase-reset-remote` | deny | `supabase db reset --linked` or `--db-url` |
+| `supabase-reset-local` | ask | `supabase db reset` (local) |
+| `vercel-prod` | deny | `vercel --prod`, `vercel deploy --prod`, `--target production`, `vercel promote`, `vercel rm`, `vercel remove` |
+| `variable-command` | ask | the command name is itself a variable or substitution (`$X -rf /`) |
+| `eval-variable` | ask | `eval` of only variables (`eval "$CMD"`) |
+| `unwrap-depth` | ask | wrapping nested deeper than 4 levels |
+| `unparsable` | ask | unbalanced quotes or an unterminated substitution, in a command that mentions a rule keyword |
+| `unterminated-heredoc` | ask | a heredoc with no terminator, in a command that mentions a rule keyword |
+| `none` | allow | nothing matched |
+
+**It is a net for common destructive commands, not a sandbox.** Limits:
+- it sees the **Bash tool only**, not other tools or commands you run yourself;
+- it **fails open** on error, and the off switches turn it off;
+- it does not see shell functions or aliases, or commands wrapped in other runners (`timeout`,
+  `nice`, scripts on disk);
+- it does not read files: SQL from a file (`psql -f x.sql`, `psql < x.sql`) is not inspected;
+- it does not cover `git branch -D` or a remapped `push.default`.
+
+Hook contract: [hooks](https://code.claude.com/docs/en/hooks) and
+[plugins reference](https://code.claude.com/docs/en/plugins-reference)
+(`https://code.claude.com/docs/en/hooks`, `https://code.claude.com/docs/en/plugins-reference`).
+
 ## Helper scripts
 
 Portable, dependency-free scripts the arc copies into the target repo's `scripts/` (build) or runs
@@ -249,6 +319,9 @@ from the plugin (ship):
 - **`forge-evidence.mjs`** — freezes the requirements at plan approval, then re-runs every declared
   proof and renders the PR's Evidence section into the repo's own PR template.
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
+- **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
+  `PreToolUse` hook in every session and is never copied; `--mark-unattended` /
+  `--clear-unattended <id>` is the marker CLI `commands/ship.md` calls.
 
 ---
 
