@@ -338,3 +338,33 @@ test('empty diff → ok with no findings, model not called', async () => {
   assert.match(r.env.reason, /empty diff/)
   assert.equal(execArgv(r.log), null)
 })
+
+// ── git failures are not an empty diff ───────────────────────────────────────
+// A review that could not read the repo must say so, not report a clean 'ok'. The API backend
+// is used so backend selection succeeds without the codex stub, and the stub server counts calls.
+test('review outside a git repository → unavailable, not an empty-diff ok; model not called', async () => {
+  const outside = fs.mkdtempSync(path.join(tmp, 'not-a-repo-'))
+  const calls = apiCalls.length
+  const r = await runScript(review, {
+    cwd: outside,
+    env: { FORGE_CODEX: 'api', OPENAI_API_KEY: KEY, GIT_CEILING_DIRECTORIES: tmp },
+  })
+  assert.equal(r.code, 0)
+  assert.equal(r.env.status, 'unavailable')
+  assert.match(r.env.reason, /not inside a git repository/)
+  assert.deepEqual(r.env.findings, [])
+  assert.equal(apiCalls.length, calls, 'the model must not be called')
+})
+
+test('git that cannot run → unavailable naming git, not an empty-diff ok; model not called', async () => {
+  // An empty directory as the whole PATH: the script is started by absolute path, so node still
+  // runs, but `git` cannot be spawned on any platform.
+  const emptyBin = fs.mkdtempSync(path.join(tmp, 'empty-bin-'))
+  const calls = apiCalls.length
+  const r = await runScript(review, { env: { FORGE_CODEX: 'api', OPENAI_API_KEY: KEY, PATH: emptyBin } })
+  assert.equal(r.code, 0)
+  assert.equal(r.env.status, 'unavailable')
+  assert.match(r.env.reason, /git could not run: /)
+  assert.deepEqual(r.env.findings, [])
+  assert.equal(apiCalls.length, calls, 'the model must not be called')
+})
