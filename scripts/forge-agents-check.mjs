@@ -18,7 +18,7 @@
 // or the single line `forge: no agent name clashes`.
 //
 // Dependency-free and ALWAYS exits 0: it is a warning, never a gate. An unreadable directory
-// is reported on stderr and skipped.
+// or agent file is reported on stderr and skipped; only a missing path is silent.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -31,11 +31,17 @@ function warn(msg) {
   process.stderr.write(`forge-agents-check: ${msg}\n`)
 }
 
+// A path that is simply not there: the only stat/read error that stays silent.
+const isMissing = (e) => Boolean(e) && (e.code === 'ENOENT' || e.code === 'ENOTDIR')
+
 // The .md files directly inside `dir`; [] when the directory is absent, [] plus a stderr line
-// when it exists but cannot be listed.
+// when it exists but cannot be stat'ed or listed.
 function mdFiles(dir) {
   let st
-  try { st = statSync(dir) } catch { return [] }
+  try { st = statSync(dir) } catch (e) {
+    if (!isMissing(e)) warn(`cannot stat ${dir} (${e.message}); skipped`)
+    return []
+  }
   if (!st.isDirectory()) {
     warn(`${dir} is not a directory; skipped`)
     return []
@@ -53,7 +59,12 @@ function mdFiles(dir) {
 function agentName(file) {
   const stem = file.replace(/^.*[\\/]/, '').replace(/\.md$/i, '')
   let text = ''
-  try { text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n') } catch { return stem }
+  try {
+    text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
+  } catch (e) {
+    if (!isMissing(e)) warn(`cannot read ${file} (${e.message}); using its file name`)
+    return stem
+  }
   const fm = text.match(/^---\n([\s\S]*?)\n---/)
   const name = fm && fm[1].match(/^name:\s*["']?([^"'\n]+?)["']?\s*$/m)
   return name ? name[1] : stem

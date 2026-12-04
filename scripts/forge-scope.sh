@@ -121,14 +121,14 @@ I18N_RE='"(next-intl|i18next|react-i18next|react-intl|@lingui/[a-z0-9._-]+)"[[:s
 # `grep_signal <name> <git grep args…>` -> 1 on a match, 0 on none. A failed git grep gives 0
 # plus a stderr line, never a crash.
 grep_signal() {
-  local name="$1" rc
+  local name="$1" rc err
   shift
-  git grep -I -q "$@" 2>/dev/null
+  err="$(git grep -I -q "$@" 2>&1 >/dev/null)"
   rc=$?
   case $rc in
     0) echo 1 ;;
     1) echo 0 ;;
-    *) echo "forge-scope: git grep failed (exit $rc); $name=0" >&2; echo 0 ;;
+    *) echo "forge-scope: git grep failed (exit $rc: ${err%%$'\n'*}); $name=0" >&2; echo 0 ;;
   esac
 }
 
@@ -156,8 +156,14 @@ if [ -f "$FORGE_JSON" ]; then
         process.exit(0)
       }
       const u = j && typeof j.ui === "object" && j.ui ? j.ui : {}
-      const f = (v) => (v === true ? "1" : v === false ? "0" : "-")
-      process.stdout.write(f(u.rtl) + " " + f(u.i18n))
+      const f = (k) => {
+        const v = u[k]
+        if (v === true) return "1"
+        if (v === false) return "0"
+        if (v !== undefined) process.stderr.write("forge-scope: .a5c/forge.json ui." + k + " is not a boolean (" + JSON.stringify(v) + "); using detection\n")
+        return "-"
+      }
+      process.stdout.write(f("rtl") + " " + f("i18n"))
     ' "$FORGE_JSON")" || { echo "forge-scope: node failed reading .a5c/forge.json; using detection" >&2; OV="- -"; }
     read -r OV_RTL OV_I18N <<<"$OV"
     case "$OV_RTL" in 0|1) ;; *) OV_RTL="-" ;; esac

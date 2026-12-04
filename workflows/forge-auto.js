@@ -49,22 +49,40 @@ const codexMode = CODEX_MODES.includes(String(_args.codex || '').trim().toLowerC
 // --- guarded agent wrapper: enforces MAX_AGENTS + MAX_BUDGET before spawning --
 let agentCount = 0
 let aborted = false
-async function A(prompt, opts) {
-  if (aborted) return null
+// True when the ceiling is reached: sets `aborted` and logs once. Checked before every spawn,
+// the fallback retry included.
+function ceilingHit() {
+  if (aborted) return true
   if (agentCount >= MAX_AGENTS || budget.spent() >= MAX_BUDGET) {
-    if (!aborted) { aborted = true; log(`ceiling hit — agents=${agentCount} spent=${Math.round(budget.spent() / 1000)}k; degrading to ship`) }
-    return null
+    aborted = true
+    log(`ceiling hit — agents=${agentCount} spent=${Math.round(budget.spent() / 1000)}k; degrading to ship`)
+    return true
   }
+  return false
+}
+// An error from agent() that says the agent type itself is unknown / not registered.
+const UNKNOWN_AGENT_TYPE_RE = /\b(unknown|unregistered|not registered|not found|no such|invalid)\b.*\bagent\b|\bagent\b.*\b(unknown|unregistered|not registered|not found|does not exist)\b/i
+async function A(prompt, opts) {
+  if (ceilingHit()) return null
   agentCount += 1
   try {
     return await agent(prompt, opts)
   } catch (e) {
-    // A bundled reviewer runs as forge:<name>. If that agent type is not registered (an older
-    // Claude Code, a renamed plugin), retry ONCE as the default subagent with the same prompt:
-    // logged, never silent, and never a skipped review. Any other failure propagates as before.
+    // A bundled reviewer runs as forge:<name>. If that call throws for ANY reason (an
+    // unregistered agent type — an older Claude Code, a renamed plugin — or any other failure),
+    // retry ONCE as the default subagent with the same prompt, so a review is never skipped.
+    // The retry is always logged with the real cause, and it is still bound by the ceilings.
+    // Calls without an agentType propagate the error unchanged.
     if (!opts || !opts.agentType) throw e
-    log(`agent type ${opts.agentType} unavailable — falling back to the default subagent`)
-    const { agentType, ...rest } = opts
+    const reason = String((e && e.message) || e).split('\n')[0]
+    if (UNKNOWN_AGENT_TYPE_RE.test(reason)) {
+      log(`agent type ${opts.agentType} unavailable — falling back to the default subagent (${reason})`)
+    } else {
+      log(`${opts.agentType} call failed (${reason}) — retrying once with the default subagent`)
+    }
+    if (ceilingHit()) return null
+    const rest = { ...opts }
+    delete rest.agentType
     agentCount += 1
     return agent(prompt, rest)
   }
