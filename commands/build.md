@@ -76,9 +76,12 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    if present). Render a **"Reuse-audit findings (REVIEW BEFORE PROCEEDING)"** block, and
    explicitly flag any place where the prompt's stated ground truth is wrong (e.g. "these
    files are already on main"). If the audit changes the plan, say so.
-2. **Pick the process shape:** flat phase-list when the first phase is "implement X" and the
-   work is well-defined; a HYPOTHESES tree when the first phase is "investigate" (unknown
-   bug class, competing causal models).
+2. **Pick the process shape and classify the task:** flat phase-list when the first phase is
+   "implement X" and the work is well-defined; a HYPOTHESES tree when the first phase is
+   "investigate" (unknown bug class, competing causal models). State
+   `taskKind: feature | fix | refactor | docs | chore` with a one-line reason. If `taskKind` is
+   `feature`, also list the **new user-facing surfaces** it adds (route, page, table, agent,
+   command, setting), or `none`.
 3. **Author the process** (`.a5c/processes/<name>.js` + `.process.md` + `.mermaid.md` +
    `.inputs.json`) using the repo's process idioms. Encode the verified ground truth as
    constants. Use **drift-resistant prompts**: read spec/artifact bytes at run time via a
@@ -105,6 +108,16 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    show a **"Cross-model objections (<backend>)"** block next to the reuse-audit block, one line
    per objection with its severity, and fold any you accept into the plan. Otherwise show one
    line: `Cross-model plan challenge skipped: <reason>`. Never let it block or auto-approve.
+5b. **Product challenge (optional, never blocks).** Run it only when `taskKind` is `feature`,
+   at least one new surface is listed, and `FORGE_PRODUCT_CHALLENGE` is not `off`. Spawn a
+   **fresh subagent that did not write the plan**, and give it only the task prompt and the plan.
+   It answers three questions: *is this the right problem*, *is there a simpler version with the
+   same user value*, *what is the riskiest assumption*. It returns **at most 5 points**, each with
+   the claim, why it matters to the user, and what would change in the plan. Show a
+   **"Product challenge"** block next to the cross-model block. Points the user accepts become
+   plan additions, so they are frozen in step 6. When it does not run, show one line:
+   `Product challenge skipped: <reason>` (`taskKind is <kind>`, `no new user-facing surface`, or
+   `FORGE_PRODUCT_CHALLENGE=off`). It never blocks and never auto-approves.
 6. **Freeze the requirements (before the approval pause).** The agent that does the work must
    not pick what it is graded against. Write the task prompt verbatim to a temp file and the
    PLAN's own additions (if any) as a list to another, then run:
@@ -121,8 +134,9 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    array in `requirements.json`. After approval, commit `requirements.json` as the first commit on
    the branch. Changing it later needs a **new human breakpoint** and `--force`; the report flags
    any edit after that first commit as drift at the top of the Evidence section.
-7. **Present** the plan at a high level with the reuse-audit and cross-model blocks and the frozen
-   requirements, then use **AskUserQuestion**
+7. **Present** the plan at a high level with the reuse-audit and cross-model blocks, the
+   Product challenge block (or its skip line), the `taskKind` classification, which the user can
+   override at approval, and the frozen requirements, then use **AskUserQuestion**
    for any genuine decisions (design choices, scope, the daily-cap/threshold-style constants).
    **Then PAUSE and ask the user to approve the plan before executing.** Do not create the run.
 
