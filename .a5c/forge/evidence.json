@@ -10,7 +10,7 @@
       "tests/ui-reviewer.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R2": {
     "type": "command",
@@ -22,7 +22,7 @@
       "tests/ui-reviewer.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R3": {
     "type": "test",
@@ -41,7 +41,7 @@
       "tests/forge-agents-check.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R4": {
     "type": "command",
@@ -56,7 +56,7 @@
       "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R5": {
     "type": "command",
@@ -71,7 +71,7 @@
       "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R9": {
     "type": "command",
@@ -84,7 +84,7 @@
       "tests/forge-guard-arc.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R10": {
     "type": "command",
@@ -99,7 +99,7 @@
       "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R11": {
     "type": "command",
@@ -113,7 +113,7 @@
       "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R12": {
     "type": "command",
@@ -127,7 +127,7 @@
       "tests/forge-guard-bypasses.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R15": {
     "type": "command",
@@ -142,7 +142,7 @@
       "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R6": {
     "type": "command",
@@ -154,7 +154,7 @@
       "tests/product-challenge.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R7": {
     "type": "manual",
@@ -170,7 +170,7 @@
       "tests/version-docs.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   },
   "R13": {
     "type": "command",
@@ -182,6 +182,6 @@
       "tests/version-docs.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "fail 0$"
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
   }
 }

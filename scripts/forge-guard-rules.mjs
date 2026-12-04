@@ -2,7 +2,7 @@
 // (scripts/forge-guard.mjs): rm, git, find, xargs, SQL, supabase and vercel. Pure: no fs, env or spawn.
 
 import { pipeText } from './forge-guard-lex.mjs'
-import { cmdName, stripPrefixes, targetClass } from './forge-guard-paths.mjs'
+import { cmdName, stripPrefixes, targetClass, cwdLeftRepo } from './forge-guard-paths.mjs'
 
 export const RANK = { allow: 0, ask: 1, deny: 2 }
 const SQL_EXECUTORS = new Set(['psql', 'mysql', 'mariadb', 'sqlite3'])
@@ -116,12 +116,21 @@ function rulePush(args, ctx) {
   return result
 }
 
+// Global options that point git at another repository: the current branch no longer applies.
+const OTHER_REPO_RE = /^(-C|--git-dir|--work-tree)(=|$)/
+
 export function ruleGit(args, ctx) {
   let k = 0
-  while (k < args.length && args[k].startsWith('-')) k += GIT_GLOBAL_VALUE.has(args[k]) ? 2 : 1
+  let otherRepo = false
+  while (k < args.length && args[k].startsWith('-')) {
+    if (OTHER_REPO_RE.test(args[k])) otherRepo = true
+    k += GIT_GLOBAL_VALUE.has(args[k]) ? 2 : 1
+  }
   const sub = args[k]
   const rest = args.slice(k + 1)
-  if (sub === 'push') return rulePush(rest, ctx)
+  // After a cd out of the repo (or one the guard could not follow), or with -C / --git-dir /
+  // --work-tree, the branch read from the hook's cwd is not the branch being pushed.
+  if (sub === 'push') return rulePush(rest, otherRepo || cwdLeftRepo(ctx) ? { ...ctx, branch: null } : ctx)
   if (sub === 'reset' && rest.includes('--hard')) return verdict('ask', 'git-reset-hard', 'git reset --hard discards uncommitted work')
   if (sub === 'clean' && rest.some((a) => a === '--force' || /^-[A-Za-z]*f/.test(a))) {
     return verdict('ask', 'git-clean-force', 'git clean -f deletes untracked files')

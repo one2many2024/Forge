@@ -258,8 +258,9 @@ Forge calls the Codex CLI or the OpenAI API directly and does not bundle the plu
   written *inside* a command never disables it.
 - **Unattended runs:** `/forge:ship` has no one to answer an ask, so `commands/ship.md` writes
   `.a5c/forge/unattended` (`forge-guard.mjs --mark-unattended`) before the Workflow and removes it
-  afterwards on every outcome (`--clear-unattended <run id>`, which only removes its own run's
-  marker). While that marker's mtime is under 6 hours old, every ask becomes a deny. An older marker
+  afterwards on every outcome (`--clear-unattended <run id>`, which removes only its own run's
+  line; the marker holds one line per active run and is deleted when the last one clears).
+  While that marker's mtime is under 6 hours old, every ask becomes a deny. An older marker
   (a crashed session) is ignored. The marker is git-ignored.
 - **Fail-open:** any error inside the hook allows the command and prints one stderr line,
   `forge-guard: error, allowed: <message>`. A broken guard never blocks every Bash call.

@@ -67,8 +67,9 @@ If the task portion is empty, ask the user for the task prompt and stop.
 - **After it returns** — **first, on every outcome** (success, error, budget/agent-cap abort, or
   a user abort / `TaskStop`), run
   `node "<this plugin>/scripts/forge-guard.mjs" --clear-unattended <FORGE_UNATTENDED_RUN_ID>`.
-  It removes only this run's marker and leaves another run's in place. If the clear step exits
-  non-zero, report that failure loudly to the user with its stderr line (code and path) and say
+  It removes only this run's line from the marker (one line per active run), and deletes the
+  file only when no other run is left in it, so a concurrent ship run keeps its protection.
+  If the clear step exits non-zero, report that failure loudly to the user with its stderr line (code and path) and say
   the marker at `.a5c/forge/unattended` must be removed by hand; it would otherwise turn asks into
   denies for up to 6 hours. Then surface to the user: the **PR link**, the **gap-audit** table
   (done / consciously-omitted / open / housekeeping), the **gate status**, and whether it

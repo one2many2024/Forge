@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { classify, runHook, isUnattended, markUnattended, RULES } from '../scripts/forge-guard.mjs'
+import { classify, runHook, isUnattended, markUnattended, clearUnattended, RULES } from '../scripts/forge-guard.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const GUARD = path.join(ROOT, 'scripts', 'forge-guard.mjs')
@@ -74,6 +74,35 @@ const ROWS = [
   ['R10', 'B10b', 'git push --repo=origin --force main', P, 'deny', 'git-push-force-protected'],
   ['R10', 'B10c', 'git push --repo origin --force main', P, 'deny', 'git-push-force-protected'],
   ['R4', 'B10d', 'rm -rf ~ <<EOF\nno end', P, 'deny', 'rm-rf-outside'],
+  // 11. cross-model review: $PWD after a cd expands to the tracked cwd, not the hook's cwd
+  ['R4', 'X1a', 'cd /tmp && rm -rf "$PWD/data"', P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X1b', 'cd /tmp && rm -rf "${PWD}/data"', P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X1c', 'cd "$X" && rm -rf "$PWD/data"', P, 'ask', 'rm-rf-unresolved'],
+  ['R4', 'X1d', 'cd src && rm -rf "$PWD/build"', P, 'allow', 'rm-rf-inside'],
+  // 12. a force push with no target after a cd out of the repo, or with git -C: branch unknown
+  ['R4', 'X2a', 'cd ../other && git push -f', P, 'ask', 'git-push-force-unknown-branch'],
+  ['R4', 'X2b', 'git -C ../other push --force', P, 'ask', 'git-push-force-unknown-branch'],
+  ['R4', 'X2c', 'cd "$X" && git push -f', P, 'ask', 'git-push-force-unknown-branch'],
+  ['R4', 'X2d', 'git --git-dir=../other/.git push -f', P, 'ask', 'git-push-force-unknown-branch'],
+  ['R4', 'X2e', 'git -C ../other push -f origin main', P, 'deny', 'git-push-force-protected'],
+  ['R4', 'X2f', 'cd src && git push -f', P, 'allow', 'git-push-force-other'],
+  // 13. printf / echo as a pipe source: formats, escapes and -e / -n
+  ['R4', 'X3a', "printf '%s\\n' 'rm -rf ~' | sh", P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X3b', "printf 'rm -rf %s\\n' '~' | sh", P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X3c', "printf '%s %s %s' rm -rf '~' | sh", P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X3d', "echo -e 'rm -rf \\x7e' | sh", P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X3e', "printf 'rm -rf \\176' | sh", P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X3f', "echo -n 'rm -rf ~' | bash", P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X3g', "printf '%b' 'rm -rf \\0176' | sh", P, 'deny', 'rm-rf-outside'],
+  ['R4', 'X3h', "printf 'echo %s\\n' hi | sh", P, 'allow', null],
+  // 14. a variable or substitution in command position passes the keyword prefilter
+  ['R4', 'X4a', '$CMD -r /', P, 'ask', 'variable-command'],
+  ['R4', 'X4b', '${CMD} -r /', P, 'ask', 'variable-command'],
+  ['R4', 'X4c', '`which x` -r /', P, 'ask', 'variable-command'],
+  ['R4', 'X4d', '$(which x) -r /', P, 'ask', 'variable-command'],
+  ['R4', 'X4e', '"$CMD" -r /', P, 'ask', 'variable-command'],
+  ['R4', 'X4f', 'ls; FOO=1 $CMD -r /', P, 'ask', 'variable-command'],
+  ['R4', 'X4g', 'echo $HOME', P, 'allow', null],
 ]
 
 for (const [prefix, id, cmd, ctx, decision, rule] of ROWS) {
@@ -282,4 +311,109 @@ test('R12: ship.md stops when the mark step fails or prints no run id, and repor
   assert.match(mark, /stop/i)
   const clear = md.slice(md.indexOf('--clear-unattended'), md.indexOf('--clear-unattended') + 700)
   assert.match(clear, /fail/i)
+})
+
+// ── cross-model review: prefilter, symlinks, concurrent markers ──────────────
+
+test('R4: the hook prefilter lets a variable in command position through ($CMD -r / asks)', async () => {
+  const res = await hook('$CMD -r /')
+  assert.equal(JSON.parse(res.stdout).hookSpecificOutput.permissionDecision, 'ask')
+  assert.match(res.stdout, /variable-command/)
+})
+
+// A real directory link inside a temp repo pointing outside it: a symlink on POSIX, a junction on
+// Windows (no privilege needed). Returns the error when the platform refuses both.
+function linkDir(target, link) {
+  try { fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir'); return null } catch (e) { return e }
+}
+const realpathOrNull = (p) => { try { return fs.realpathSync.native(p) } catch { return null } }
+const slash = (p) => p.replace(/\\/g, '/')
+
+test('R4: rm -rf through an in-repo symlink to a directory outside the repo is denied', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-link-'))
+  try {
+    const repo = path.join(base, 'repo')
+    fs.mkdirSync(repo)
+    fs.mkdirSync(path.join(base, 'outside', 'subdir'), { recursive: true })
+    const err = linkDir(path.join(base, 'outside'), path.join(repo, 'link'))
+    if (err) { t.skip(`this platform refused both a symlink and a junction (${err.code})`); return }
+    const ctx = { repoRoot: slash(repo), home: slash(path.join(base, 'home')), unattended: false,
+      cwd: slash(repo), branch: 'feat/x', platform: process.platform, realpath: realpathOrNull }
+    for (const cmd of ['rm -rf link/subdir', 'rm -rf link/subdir/not-yet-there', 'rm -r ./link/subdir']) {
+      const r = classify(cmd, ctx)
+      assert.equal(r.decision, 'deny', `${cmd} → ${JSON.stringify(r)}`)
+      assert.equal(r.rule, 'rm-rf-outside', cmd)
+    }
+    assert.equal(classify('rm -rf build/out', ctx).rule, 'rm-rf-inside', 'a missing in-repo path stays inside')
+  } finally { fs.rmSync(base, { recursive: true, force: true }) }
+})
+
+test('R4: the hook resolves symlinks through fs.realpathSync.native', async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-link-'))
+  try {
+    const repo = path.join(base, 'repo')
+    fs.mkdirSync(repo)
+    fs.mkdirSync(path.join(base, 'outside', 'subdir'), { recursive: true })
+    const err = linkDir(path.join(base, 'outside'), path.join(repo, 'link'))
+    if (err) { t.skip(`this platform refused both a symlink and a junction (${err.code})`); return }
+    const res = await runHook({
+      stdinText: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf link/subdir' }, cwd: repo }),
+      env: { HOME: path.join(base, 'home') }, now: NOW, statFn: enoent, readFileFn: enoent,
+      git: () => `${slash(repo)}\nfeat/x\n`,
+    })
+    assert.equal(JSON.parse(res.stdout).hookSpecificOutput.permissionDecision, 'deny', res.stdout + res.stderr)
+  } finally { fs.rmSync(base, { recursive: true, force: true }) }
+})
+
+const markerOf = (dir) => path.join(dir, '.a5c', 'forge', 'unattended')
+
+test('R12: two marks and one clear leave the other run unattended; the second clear removes the file', () => {
+  const dir = plainDir()
+  try {
+    const older = markUnattended(dir)
+    const newer = markUnattended(dir)
+    assert.notEqual(older, newer)
+    const marker = markerOf(dir)
+    const body = fs.readFileSync(marker, 'utf8')
+    assert.ok(body.includes(`run=${older}\n`) && body.includes(`run=${newer}\n`), body)
+    assert.equal(clearUnattended(dir, newer), true)
+    assert.ok(fs.existsSync(marker), 'the older run still holds the marker')
+    assert.equal(isUnattended(marker, Date.now()), true)
+    const left = fs.readFileSync(marker, 'utf8')
+    assert.ok(left.includes(`run=${older}\n`) && !left.includes(newer), left)
+    assert.equal(clearUnattended(dir, older), true)
+    assert.ok(!fs.existsSync(marker), 'the last clear deletes the file')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("R12: a clear that leaves another run's line does not refresh the marker's mtime", () => {
+  const dir = plainDir()
+  try {
+    const older = markUnattended(dir)
+    const newer = markUnattended(dir)
+    const marker = markerOf(dir)
+    const stale = new Date(Date.now() - 7 * 60 * 60 * 1000)
+    fs.utimesSync(marker, stale, stale)
+    assert.equal(clearUnattended(dir, newer), true)
+    assert.ok(fs.existsSync(marker))
+    assert.ok(Math.abs(fs.statSync(marker).mtimeMs - stale.getTime()) < 2000, 'mtime kept')
+    assert.equal(isUnattended(marker, Date.now()), false, older)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('R12: the CLI keeps the marker for an older run when a newer run clears', { skip: !gitAvailable() && 'git not available' }, () => {
+  const repo = tempRepo()
+  try {
+    const ids = [cli(['--mark-unattended'], repo), cli(['--mark-unattended'], repo)].map((r) => {
+      assert.equal(r.status, 0, r.stderr)
+      return /^FORGE_UNATTENDED_RUN_ID=(\S+)$/m.exec(r.stdout)[1]
+    })
+    const second = cli(['--clear-unattended', ids[1]], repo)
+    assert.equal(second.status, 0)
+    assert.match(second.stdout, /unattended marker cleared/)
+    assert.ok(fs.existsSync(markerOf(repo)), 'the first run is still unattended')
+    const first = cli(['--clear-unattended', ids[0]], repo)
+    assert.equal(first.status, 0)
+    assert.ok(!fs.existsSync(markerOf(repo)))
+  } finally { fs.rmSync(repo, { recursive: true, force: true }) }
 })

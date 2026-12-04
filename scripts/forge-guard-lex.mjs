@@ -25,7 +25,33 @@ function tokenHit(text) {
 // quote-split name such as r''m or g\it is not skipped.
 export function hasKeyword(text) {
   const s = String(text ?? '')
-  return tokenHit(s) || tokenHit(s.replace(/['"\\]/g, ''))
+  return tokenHit(s) || tokenHit(s.replace(/['"\\]/g, '')) || variableCommandHit(s)
+}
+
+// Words that may stand before the command word: reserved words and the prefix commands.
+const LEAD_WORDS = new Set(['if', 'then', 'do', 'else', 'elif', 'while', 'until', '!', '{', '}',
+  'sudo', 'command', 'time', 'nohup', 'exec', 'env'])
+const LEAD_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/
+
+// Does a command position hold a variable ($CMD, ${CMD}) or a substitution (`…`, $( … ))? Such a
+// command has no visible name, so it must reach the variable-command rule. One linear pass: every
+// `$(` and backtick becomes a separator followed by a `$` word, then the first word of each simple
+// command is checked, past assignments, reserved words, prefix commands and their flags.
+function variableCommandHit(s) {
+  if (!s.includes('$') && !s.includes('`')) return false
+  const marked = s.replace(/`|\$\(/g, ';$ ')
+  for (const chunk of marked.split(/[;&|()\n]/)) {
+    let prefixed = false
+    for (const raw of chunk.split(/[ \t\r]+/)) {
+      const w = raw.replace(/^['"]+/, '')
+      if (!w) continue
+      if (w.startsWith('$')) return true
+      if (LEAD_ASSIGN_RE.test(w) || LEAD_WORDS.has(w)) { prefixed = prefixed || !LEAD_ASSIGN_RE.test(w); continue }
+      if (prefixed && w.startsWith('-')) continue
+      break
+    }
+  }
+  return false
 }
 
 // ── lexer ────────────────────────────────────────────────────────────────────
@@ -222,6 +248,78 @@ export function splitCommand(src) {
     }
     return -1
   }
+}
+
+// ── echo / printf as a pipe source ───────────────────────────────────────────
+
+const SIMPLE_ESCAPES = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', f: '\f', v: '\v', e: '\x1b', E: '\x1b',
+  '\\': '\\', '"': '"', "'": "'", c: '' }
+const HEX_LEN = { x: 2, u: 4, U: 8 }
+
+// Backslash escapes as printf's format reads them (\NNN octal) or as echo -e and %b read them
+// (\0NNN octal). \xHH, \uHHHH and \UHHHHHHHH are read in both. \c is dropped, not obeyed.
+export function decodeEscapes(s, zeroOctal) {
+  let out = ''
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    const n = s[i + 1]
+    if (c !== '\\' || n === undefined) { out += c; continue }
+    if (Object.hasOwn(SIMPLE_ESCAPES, n)) { out += SIMPLE_ESCAPES[n]; i++; continue }
+    if (Object.hasOwn(HEX_LEN, n)) {
+      let j = i + 2
+      while (j < s.length && j < i + 2 + HEX_LEN[n] && /[0-9A-Fa-f]/.test(s[j])) j++
+      const cp = j > i + 2 ? parseInt(s.slice(i + 2, j), 16) : NaN
+      if (cp <= 0x10ffff) { out += String.fromCodePoint(cp); i = j - 1; continue }
+    }
+    const m = (zeroOctal ? /^0[0-7]{0,3}/ : /^[0-7]{1,3}/).exec(s.slice(i + 1, i + 5))
+    if (m) { out += String.fromCharCode(parseInt(zeroOctal ? m[0].slice(1) || '0' : m[0], 8) & 0xff); i += m[0].length; continue }
+    out += c
+  }
+  return out
+}
+
+const DIRECTIVE_RE = /%(?:%|[-+ #0']*(?:\d+|\*)?(?:\.(?:\d+|\*)?)?([diouxXfFeEgGaAcsbq]))/g
+
+// What `printf fmt args…` writes: the format is reused while arguments remain, %b decodes its
+// argument, %c takes its first character, every other conversion prints the argument as is.
+function renderPrintf(fmt, args) {
+  let out = ''
+  let ai = 0
+  do {
+    const start = ai
+    let last = 0
+    for (const m of fmt.matchAll(DIRECTIVE_RE)) {
+      out += decodeEscapes(fmt.slice(last, m.index), false)
+      last = m.index + m[0].length
+      if (m[0] === '%%') { out += '%'; continue }
+      const a = ai < args.length ? args[ai++] : ''
+      out += m[1] === 'b' ? decodeEscapes(a, true) : m[1] === 'c' ? a.slice(0, 1) : a
+    }
+    out += decodeEscapes(fmt.slice(last), false)
+    if (ai === start) break
+  } while (ai < args.length)
+  return out
+}
+
+// The texts a literal echo or printf may write into a pipe, to be classified as a script. A
+// superset, so stricter is fine: the rendered output, plus every word on its own line both raw
+// and escape-decoded (so neither a format nor an escape can hide a command).
+export function pipeSourceTexts(name, words) {
+  let w = words
+  if (name === 'echo') {
+    while (w.length && /^-[neE]+$/.test(w[0])) w = w.slice(1)
+    const joined = w.join(' ')
+    return [joined.replace(/\\n/g, '\n').replace(/\\t/g, '\t'), decodeEscapes(joined, true)]
+  }
+  if (w[0] === '-v') w = w.slice(2)
+  if (w[0] === '--') w = w.slice(1)
+  if (!w.length) return []
+  return [
+    renderPrintf(w[0], w.slice(1)),
+    w.join('\n'),
+    w.map((x) => decodeEscapes(x, false)).join('\n'),
+    w.map((x) => decodeEscapes(x, true)).join('\n'),
+  ]
 }
 
 // The raw text of the pipeline feeding `seg` (`a | b | seg` → "a | b"), capped at the last

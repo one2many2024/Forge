@@ -114,8 +114,10 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    It answers three questions: *is this the right problem*, *is there a simpler version with the
    same user value*, *what is the riskiest assumption*. It returns **at most 5 points**, each with
    the claim, why it matters to the user, and what would change in the plan. Show a
-   **"Product challenge"** block next to the cross-model block. Points the user accepts become
-   plan additions, so they are frozen in step 6. When it does not run, show one line:
+   **"Product challenge"** block next to the cross-model block, then, **before step 6**, ask the
+   user to accept or reject each point (**AskUserQuestion**, one option per point). Accepted points
+   become plan additions and go into the `--plan-file` list, so they are frozen in step 6; rejected
+   points stay in the block marked rejected. When it does not run, show one line:
    `Product challenge skipped: <reason>` (`taskKind is <kind>`, `no new user-facing surface`, or
    `FORGE_PRODUCT_CHALLENGE=off`). It never blocks and never auto-approves.
 6. **Freeze the requirements (before the approval pause).** The agent that does the work must
@@ -135,8 +137,10 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    the branch. Changing it later needs a **new human breakpoint** and `--force`; the report flags
    any edit after that first commit as drift at the top of the Evidence section.
 7. **Present** the plan at a high level with the reuse-audit and cross-model blocks, the
-   Product challenge block (or its skip line), the `taskKind` classification, which the user can
-   override at approval, and the frozen requirements, then use **AskUserQuestion**
+   Product challenge block (or its skip line) with each point's accepted/rejected answer, the
+   `taskKind` classification, which the user can override at approval, and the frozen
+   requirements. If an override changes whether step 5b applies (for example `feature` ↔ `fix`),
+   rerun 5b and re-freeze with `--force` before approving. Then use **AskUserQuestion**
    for any genuine decisions (design choices, scope, the daily-cap/threshold-style constants).
    **Then PAUSE and ask the user to approve the plan before executing.** Do not create the run.
 

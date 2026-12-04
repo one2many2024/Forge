@@ -19,7 +19,8 @@
 // While <repo>/.a5c/forge/unattended exists and its mtime is under 6 hours old, every ask becomes a
 // deny (nobody is there to answer during /forge:ship). commands/ship.md owns that marker:
 //   node scripts/forge-guard.mjs --mark-unattended          # prints FORGE_UNATTENDED_RUN_ID=<id>
-//   node scripts/forge-guard.mjs --clear-unattended <id>    # removes it only if it is <id>'s
+//   node scripts/forge-guard.mjs --clear-unattended <id>    # removes <id>'s line only
+// The marker holds one line per active run; the file is deleted when its last run clears.
 //
 // Dependency-free. Importing this module never reads stdin: main() runs only as the entry point.
 // The lexer and keyword prefilter live in forge-guard-lex.mjs, prefixes and paths in
@@ -32,7 +33,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { SUBST, SHELLS, splitCommand, hasKeyword } from './forge-guard-lex.mjs'
+import { SUBST, SHELLS, splitCommand, hasKeyword, pipeSourceTexts } from './forge-guard-lex.mjs'
 import { cmdName, stripPrefixes, cwdsOf, nextCwds, normaliseCtx } from './forge-guard-paths.mjs'
 import {
   RANK, ALLOW_NONE, verdict, stricter,
@@ -112,11 +113,11 @@ function pipedScript(seg, ctx, depth) {
   if (!seg.pipeFrom) return ALLOW_NONE
   const up = stripPrefixes(seg.pipeFrom.argv)
   const name = up.length ? cmdName(up[0]) : ''
-  let words = up.slice(1)
+  const words = up.slice(1)
   if ((name === 'echo' || name === 'printf') && !words.some((w) => w.includes(SUBST))) {
-    if (name === 'echo') while (words.length && /^-[neE]+$/.test(words[0])) words = words.slice(1)
-    const text = words.join(' ').replace(/\\n/g, '\n').replace(/\\t/g, '\t')
-    return classifyText(text, ctx, depth + 1)
+    let best = ALLOW_NONE
+    for (const text of pipeSourceTexts(name, words)) best = stricter(best, classifyText(text, ctx, depth + 1))
+    return best
   }
   return verdict('ask', 'shell-stdin', `${name || 'a command'} pipes a script into a shell, and the guard cannot see it`)
 }
@@ -167,7 +168,8 @@ function classifyText(text, ctx, depth) {
   return best
 }
 
-// Pure: no fs, env or spawn. ctx = { repoRoot, home, unattended, cwd?, branch?, platform? }.
+// Pure: no fs, env or spawn. ctx = { repoRoot, home, unattended, cwd?, branch?, platform?, realpath? }.
+// realpath (path → real path or null) is injected by the hook so symlinks are resolved.
 export function classify(command, ctx) {
   const text = typeof command === 'string' ? command : ''
   if (!hasKeyword(text)) return { ...ALLOW_NONE }
@@ -244,10 +246,17 @@ function guardDisabledByConfig(repoRoot, readFileFn, warn) {
   }
 }
 
+// classify's optional ctx.realpath: the real path of an existing path, else null (missing paths
+// are expected, so no error is reported; classify then resolves the deepest existing ancestor).
+function defaultRealpath(p) {
+  try { return fs.realpathSync.native(p) } catch { return null }
+}
+
 export function runHook(opts = {}) {
   const {
     stdinText = '',
     env = process.env,
+    realpath = defaultRealpath,
     now = Date.now(),
     statFn = fs.statSync,
     readFileFn = (p) => fs.readFileSync(p, 'utf8'),
@@ -268,7 +277,7 @@ export function runHook(opts = {}) {
     if (repoRoot && guardDisabledByConfig(repoRoot, readFileFn, warn)) return { ...SILENT, stderr: warnings.join('') }
     const unattended = Boolean(repoRoot) && isUnattended(markerPath(repoRoot), now, statFn, warn)
     const home = env.HOME || env.USERPROFILE || os.homedir()
-    const r = classifyFn(command, { repoRoot, home, unattended, cwd, branch, platform: process.platform })
+    const r = classifyFn(command, { repoRoot, home, unattended, cwd, branch, platform: process.platform, realpath })
     if (!r || typeof r !== 'object' || !Object.hasOwn(RANK, r.decision)) {
       throw new Error(`invalid verdict ${String(JSON.stringify(r))}`)
     }
@@ -331,20 +340,37 @@ export function markUnattended(repoRoot, fsImpl = fs) {
   refuseSymlink(marker, fsImpl)
   ensureIgnored(gi, fsImpl)
   const id = `ship-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
-  try { fsImpl.writeFileSync(marker, `run=${id}\nstarted=${new Date().toISOString()}\n`) } catch (e) { throw withPath(e, marker) }
+  // One line per run, appended, so concurrent ship runs each keep their own entry. Any mark
+  // refreshes the file's mtime, which is what the 6-hour freshness check reads.
+  try { fsImpl.writeFileSync(marker, `started=${new Date().toISOString()} run=${id}\n`, { flag: 'a' }) } catch (e) { throw withPath(e, marker) }
   return id
 }
 
+const RUN_RE = /(?:^|\s)run=(\S+)\s*$/
+const runOfLine = (line) => { const m = RUN_RE.exec(line); return m ? m[1] : null }
+
+// Removes only `runId`'s line. The file is deleted when no run is left in it; otherwise it is
+// rewritten with its old mtime, so a clear never extends another run's unattended window.
 function clearStatus(repoRoot, runId, fsImpl) {
   const marker = markerPath(repoRoot)
   let body
-  try { body = fsImpl.readFileSync(marker, 'utf8') } catch (e) {
+  let st
+  try {
+    st = fsImpl.statSync(marker)
+    body = fsImpl.readFileSync(marker, 'utf8')
+  } catch (e) {
     if (e.code === 'ENOENT') return 'none'
     throw withPath(e, marker)
   }
-  const m = /^run=(.*)$/m.exec(body)
-  if (!m || m[1].trim() !== runId) return 'other'
-  try { fsImpl.unlinkSync(marker) } catch (e) { throw withPath(e, marker) }
+  const runLines = body.split(/\r?\n/).filter((l) => runOfLine(l) !== null)
+  const left = runLines.filter((l) => runOfLine(l) !== runId)
+  if (left.length === runLines.length) return 'other'
+  try {
+    if (!left.length) { fsImpl.unlinkSync(marker); return 'cleared' }
+    refuseSymlink(marker, fsImpl)
+    fsImpl.writeFileSync(marker, `${left.join('\n')}\n`)
+    fsImpl.utimesSync(marker, st.atime, st.mtime)
+  } catch (e) { throw withPath(e, marker) }
   return 'cleared'
 }
 

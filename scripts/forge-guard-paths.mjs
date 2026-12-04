@@ -85,14 +85,16 @@ export function stripPrefixes(argv) {
 const isWinMode = (ctx, p) => ctx.platform === 'win32' || DRIVE_RE.test(ctx.repoRoot || '') || DRIVE_RE.test(p || '')
 const MISSING = '\u0000'
 
-function expandWord(word, ctx) {
+// `pwd` is the directory $PWD stands for at this point of the command: the tracked cwd after any
+// earlier cd, or null when that cd could not be followed (then $PWD is unresolved).
+function expandWord(word, ctx, pwd) {
   if (word.includes(SUBST)) return null
   let s = word
   const home = ctx.home ? String(ctx.home) : MISSING
   if (s === '~' || s.startsWith('~/') || s.startsWith('~\\')) s = home + s.slice(1)
   else if (s.startsWith('~')) return null
   s = s.replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/g, () => home)
-  s = s.replace(/\$\{PWD\}|\$PWD(?![A-Za-z0-9_])/g, () => (ctx.cwd ? String(ctx.cwd) : MISSING))
+  s = s.replace(/\$\{PWD\}|\$PWD(?![A-Za-z0-9_])/g, () => (pwd ? String(pwd) : MISSING))
   s = s.replace(/%USERPROFILE%/gi, () => home)
   if (s.includes('$') || s.includes(MISSING) || /%[A-Za-z_][A-Za-z0-9_]*%/.test(s)) return null
   return s
@@ -146,9 +148,37 @@ export const cwdsOf = (ctx) => ctx.cwds || [ctx.dirs.cwd]
 const MAX_CWDS = 8
 const SEVERITY = { inside: 0, norepo: 1, root: 2, git: 3, unresolved: 4, outside: 5 }
 
-function classOfAbs(abs, ctx, win) {
-  if (abs === null) return 'unresolved'
-  const { repo, home } = ctx.dirs
+// Parent of a normalised absolute path ('/a/b' → '/a', 'C:/a' → 'C:/'); a root is its own parent.
+function parentOf(p) {
+  if (isFsRoot(p)) return p
+  const head = p.slice(0, p.lastIndexOf('/'))
+  return head === '' ? '/' : /^[A-Za-z]:$/.test(head) ? `${head}/` : head
+}
+
+// The path with its deepest existing ancestor resolved through ctx.realpath (symlinks, junctions)
+// and the rest appended. Without ctx.realpath, or when nothing resolves, the lexical path is kept.
+function realOf(abs, ctx, win) {
+  if (!ctx.realpath || abs === null) return abs
+  const tail = []
+  let head = abs
+  for (let i = 0; i < 4096; i++) {
+    let real = null
+    try { real = ctx.realpath(head) } catch { real = null }
+    const r = typeof real === 'string' && real ? toAbsolute(real, win || DRIVE_RE.test(real), null) : null
+    if (r) return tail.length ? normPosix(`${r}/${tail.reverse().join('/')}`) : r
+    const parent = parentOf(head)
+    if (parent === head) return abs
+    tail.push(head.slice(parent.length).replace(/^\//, ''))
+    head = parent
+  }
+  return abs
+}
+
+function classOfAbs(lexical, ctx, win) {
+  if (lexical === null) return 'unresolved'
+  const abs = realOf(lexical, ctx, win)
+  const { home } = ctx.dirs
+  const repo = ctx.dirs.realRepo || ctx.dirs.repo
   if (!repo) {
     const danger = isFsRoot(abs) || (home && within(home, abs, win))
     return danger ? 'outside' : 'norepo'
@@ -162,7 +192,17 @@ function classOfAbs(abs, ctx, win) {
 // Classify one rm/find target: inside | root | git | outside | unresolved | norepo. A relative
 // target takes the worst class over every possible cwd.
 export function targetClass(word, ctx) {
-  const expanded = expandWord(word, ctx)
+  let worst = 'inside'
+  for (const base of cwdsOf(ctx)) {
+    const c = targetClassAt(word, ctx, base)
+    if (SEVERITY[c] > SEVERITY[worst]) worst = c
+  }
+  return worst
+}
+
+// One target against one cwd (null = after a cd the guard could not follow).
+function targetClassAt(word, ctx, base) {
+  const expanded = expandWord(word, ctx, base)
   if (expanded === null) return 'unresolved'
   const win = isWinMode(ctx, expanded)
   const s = win ? expanded.replace(/\\/g, '/') : expanded
@@ -174,12 +214,17 @@ export function targetClass(word, ctx) {
     if (parts.slice(gi).some((part) => part.includes('..'))) return 'unresolved'
     target = gi === 0 ? '.' : `${parts.slice(0, gi).join('/')}/`
   }
-  let worst = 'inside'
-  for (const base of cwdsOf(ctx)) {
-    const c = classOfAbs(toAbsolute(target, win, base), ctx, win)
-    if (SEVERITY[c] > SEVERITY[worst]) worst = c
-  }
-  return worst
+  return classOfAbs(toAbsolute(target, win, base), ctx, win)
+}
+
+// Has an earlier cd/pushd moved somewhere outside this repository, or somewhere the guard could
+// not follow? Then the branch read from the hook's cwd no longer applies.
+export function cwdLeftRepo(ctx) {
+  const win = isWinMode(ctx)
+  return cwdsOf(ctx).some((d) => {
+    const c = classOfAbs(d, ctx, win)
+    return c !== 'inside' && c !== 'root' && c !== 'git'
+  })
 }
 
 // The cwds after `seg` runs: a cd/pushd adds its target (resolved against each cwd), an
@@ -193,11 +238,12 @@ export function nextCwds(argv, ctx, cwds) {
   let dest = argv[k]
   if (dest === undefined && (name === 'cd' || name === 'chdir')) dest = '~'
   const add = []
-  const expanded = name === 'popd' || dest === undefined || dest === '-' ? null : expandWord(dest, ctx)
-  if (expanded === null) add.push(null)
+  if (name === 'popd' || dest === undefined || dest === '-') add.push(null)
   else {
-    const win = isWinMode(ctx, expanded)
-    for (const base of cwds) add.push(toAbsolute(expanded, win, base))
+    for (const base of cwds) {
+      const expanded = expandWord(dest, ctx, base)
+      add.push(expanded === null ? null : toAbsolute(expanded, isWinMode(ctx, expanded), base))
+    }
   }
   const next = [...cwds]
   for (const d of add) if (!next.includes(d)) next.push(d)
@@ -213,7 +259,10 @@ export function normaliseCtx(ctx = {}) {
     cwd: ctx.cwd || ctx.repoRoot || null,
     branch,
     platform: ctx.platform || process.platform,
+    // Optional (fs.realpathSync.native from the hook): resolves symlinks before the inside test.
+    realpath: typeof ctx.realpath === 'function' ? ctx.realpath : null,
   }
   c.dirs = baseDirs(c)
+  c.dirs.realRepo = c.dirs.repo ? realOf(c.dirs.repo, c, isWinMode(c)) : null
   return c
 }
