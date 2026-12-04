@@ -1,1 +1,46 @@
-{}
+{
+  "R1": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R1: ",
+      "tests/forge-scope.test.mjs",
+      "tests/ui-reviewer.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "fail 0$"
+  },
+  "R2": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R2: ",
+      "tests/ui-reviewer.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "fail 0$"
+  },
+  "R3": {
+    "type": "test",
+    "file": "tests/ui-reviewer.test.mjs",
+    "name": "R3: agents/ui-reviewer.md carries the always, RTL-only, i18n-only, hard-limit and false-positive sections",
+    "mocked": false
+  },
+  "R14": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R14: ",
+      "tests/ui-reviewer.test.mjs",
+      "tests/forge-agents-check.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "fail 0$"
+  }
+}
