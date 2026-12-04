@@ -30,7 +30,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
 const json = (p) => JSON.parse(read(p))
 
-const VERSION = '0.7.0'
+const VERSION = '0.7.0' // history: the 0.7.0 CHANGELOG entry checks below
+const CURRENT = '0.8.0' // the version plugin.json / marketplace.json / SKIPPED.md carry now
 const PLUGIN = json('.claude-plugin/plugin.json')
 const MARKET = json('.claude-plugin/marketplace.json')
 const README = read('README.md')
@@ -67,10 +68,10 @@ const claudeReviewers = readdirSync(join(ROOT, 'agents'))
 
 // ---------------------------------------------------------------- V1 / V2: versions
 
-test('R8: plugin.json version is 0.7.0 and equals the top "## x.y.z" heading of CHANGELOG.md', () => {
+test('R8: plugin.json version is 0.8.0 and equals the top "## x.y.z" heading of CHANGELOG.md', () => {
   const top = CHANGELOG.match(/^## (\d+\.\d+\.\d+)\s*$/m)
   assert.ok(top, 'CHANGELOG.md has a "## x.y.z" heading')
-  assert.equal(PLUGIN.version, VERSION)
+  assert.equal(PLUGIN.version, CURRENT)
   assert.equal(top[1], PLUGIN.version, 'the first CHANGELOG heading is the current plugin version')
 })
 
@@ -219,11 +220,11 @@ test('R8: the CHANGELOG 0.7.0 entry carries the gstack "no measured gain" note a
 
 // ---------------------------------------------------------------- V5: SKIPPED.md (R13)
 
-test('R13: SKIPPED.md is retitled for 0.7.0', () => {
+test('R13: SKIPPED.md is retitled for 0.8.0', () => {
   const title = SKIPPED.split('\n').find((l) => l.startsWith('# '))
   assert.ok(title, 'SKIPPED.md has a title')
-  assert.match(title, /0\.7\.0/)
-  assert.doesNotMatch(title, /0\.6\.0/)
+  assert.match(title, /0\.8\.0/)
+  assert.doesNotMatch(title, /0\.7\.0/)
 })
 
 test('R13: SKIPPED.md has a table row for every suite the spec names that does not exist in Forge', () => {
