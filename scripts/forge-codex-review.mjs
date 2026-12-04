@@ -110,10 +110,24 @@ function run(cmd, args, opts) {
   })
 }
 
-/** git is local and fast, so it runs synchronously. '' on any failure. @param {string[]} args */
+/** Thrown when git itself cannot run; main() turns it into status 'unavailable'. */
+class GitUnavailable extends Error {}
+
+/**
+ * git is local and fast, so it runs synchronously. A non-zero exit returns '' (callers expect
+ * that, e.g. rev-parse --verify on a missing ref); git failing to START throws GitUnavailable,
+ * so "git could not run" is never mistaken for an empty diff.
+ * @param {string[]} args
+ */
 function git(args) {
   const r = spawnSync('git', args, { encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 })
+  if (r.error) throw new GitUnavailable(`git could not run: ${excerpt(r.error.message)}`)
   return r.status === 0 ? String(r.stdout) : ''
+}
+
+/** null when cwd is inside a git work tree, else the reason a review cannot read the repo. */
+function repoProblem() {
+  return git(['rev-parse', '--is-inside-work-tree']).trim() === 'true' ? null : 'not inside a git repository'
 }
 
 // ── backend selection ─────────────────────────────────────────────────────────
@@ -348,12 +362,17 @@ async function main() {
     context = fit([{ label: path.basename(pf), text: fs.readFileSync(pf, 'utf-8') }], { left: MAX_CONTEXT_BYTES })
     context = `<plan>\n${context}\n</plan>`
   } else {
+    const problem = repoProblem()
+    if (problem) { env.status = 'unavailable'; env.reason = joinReason(sel.reason, problem); return env }
     const c = buildReviewContext(arg('--base', 'main') || 'main', arg('--files-from', null), sel.backend === 'api')
     if (!c.diff.trim()) { env.status = 'ok'; env.reason = joinReason(sel.reason, `empty diff against ${c.base}`); return env }
     context = `<diff base="${c.base}">\n${c.diff}\n</diff>` + (c.contents ? `\n<changed-files>${c.contents}\n</changed-files>` : '')
   }
 
-  const cwd = git(['rev-parse', '--show-toplevel']).trim() || process.cwd()
+  // Plan mode needs no repo, so a git that cannot run only loses the repo-root cwd here.
+  let top = ''
+  try { top = git(['rev-parse', '--show-toplevel']).trim() } catch (e) { if (!(e instanceof GitUnavailable)) throw e }
+  const cwd = top || process.cwd()
   const r = sel.backend === 'cli'
     ? await callCli(`${MODE === 'plan' ? PLAN_INSTRUCTIONS : REVIEW_INSTRUCTIONS}\n\n${context}`, schemaPath, model, cwd)
     : await callApi(context, schema, /** @type {string} */ (model))
@@ -372,7 +391,9 @@ async function main() {
 function joinReason(...parts) { const s = parts.filter(Boolean).join('; '); return s ? excerpt(s) : null }
 
 main()
-  .catch((e) => /** @type {Envelope} */ ({ status: 'error', backend: null, reason: `internal error: ${excerpt(String(e && e.message))}`, version: null, model: null, [ITEMS_KEY]: [] }))
+  .catch((e) => /** @type {Envelope} */ (e instanceof GitUnavailable
+    ? { status: 'unavailable', backend: null, reason: e.message, version: null, model: null, [ITEMS_KEY]: [] }
+    : { status: 'error', backend: null, reason: `internal error: ${excerpt(String(e && e.message))}`, version: null, model: null, [ITEMS_KEY]: [] }))
   .then((env) => {
     if (env.reason) env.reason = excerpt(env.reason)
     persist(env)

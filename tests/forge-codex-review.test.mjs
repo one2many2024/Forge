@@ -83,11 +83,24 @@ after(() => {
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
+// Windows: the runner reaches codex.cmd through cmd.exe (spawn with shell: true), which needs
+// SystemRoot/ComSpec/PATHEXT, and calls git, which is not in /usr/bin there. These are passed
+// through and git's and System32's directories go at the END of PATH, so the codex stub (first)
+// still wins over any real codex. Empty on every other platform, so Linux runs are unchanged.
+const WIN_ENV = {}
+let WIN_PATH_TAIL = ''
+if (process.platform === 'win32') {
+  for (const k of ['SystemRoot', 'ComSpec', 'PATHEXT', 'windir']) if (process.env[k]) WIN_ENV[k] = process.env[k]
+  const gitExe = execFileSync('where', ['git'], { encoding: 'utf-8' }).split(/\r?\n/).find(Boolean)
+  const sys32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
+  WIN_PATH_TAIL = path.delimiter + path.dirname(gitExe.trim()) + path.delimiter + sys32
+}
+
 /** Run the script. opts.cli: include the stub on PATH. Returns {env (parsed stdout), log}. */
 function runScript(args, { cli = true, env = {}, cwd = repo } = {}) {
   const logFile = path.join(tmp, `log-${Math.random().toString(36).slice(2)}.jsonl`)
-  const PATH = (cli ? stubDir + path.delimiter : '') + path.dirname(process.execPath) + path.delimiter + '/usr/bin' + path.delimiter + '/bin'
-  const childEnv = { PATH, HOME: tmp, STUB_LOG: logFile, FORGE_OPENAI_BASE_URL: baseUrl, ...env }
+  const PATH = (cli ? stubDir + path.delimiter : '') + path.dirname(process.execPath) + path.delimiter + '/usr/bin' + path.delimiter + '/bin' + WIN_PATH_TAIL
+  const childEnv = { PATH, HOME: tmp, STUB_LOG: logFile, FORGE_OPENAI_BASE_URL: baseUrl, ...WIN_ENV, ...env }
   return new Promise((resolve) => {
     const c = spawn(process.execPath, [SCRIPT, ...args], { cwd, env: childEnv })
     let out = ''
@@ -342,6 +355,11 @@ test('empty diff → ok with no findings, model not called', async () => {
 // ── git failures are not an empty diff ───────────────────────────────────────
 // A review that could not read the repo must say so, not report a clean 'ok'. The API backend
 // is used so backend selection succeeds without the codex stub, and the stub server counts calls.
+//
+// @mutation-verified
+// Restored scripts/forge-codex-review.mjs to its pre-fix version (git() returning '' on any
+// failure, no repo check): both tests failed with status 'ok' (empty diff). Restored the fix:
+// both passed, and the file passed 30/30 on Windows.
 test('review outside a git repository → unavailable, not an empty-diff ok; model not called', async () => {
   const outside = fs.mkdtempSync(path.join(tmp, 'not-a-repo-'))
   const calls = apiCalls.length
