@@ -30,7 +30,9 @@
 //   with `return ALLOW_NONE`, so `bash -c` / `sh -c` scripts were no longer classified. The run
 //   went from 289/289 to 277 pass, 12 fail: "R4: G26 deny bash -c \"rm -rf $HOME\"" failed (it
 //   came back allow), and so did W1, W3, W4, W5, W7, G36, G45, G81, U4, D7-12 and D7-63.
-//   Restored the line and the file was back to 289/289.
+//   Restored the line and the file was back to 289/289. (Later, eight classify-detail tests moved
+//   unchanged to tests/forge-guard-parse.test.mjs; none of the 12 that failed were among them, and
+//   classifySegment() is still in scripts/forge-guard.mjs after the lexer/paths/rules split.)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -351,47 +353,6 @@ runTable('R10', HARDENING)
 runTable('R11', WINDOWS)
 runTable('R15', D7)
 runTable('R5', UNATTENDED)
-
-// ── classify: details beyond the table ───────────────────────────────────────
-test('R4: G88 classify works with the spec 3-key ctx (D5 keys are optional)', () => {
-  const r = classify('git reset --hard', { repoRoot: '/home/u/repo', home: '/home/u', unattended: false })
-  assert.equal(r.decision, 'ask')
-  assert.equal(classify('rm -rf node_modules', { repoRoot: '/home/u/repo', home: '/home/u', unattended: false }).decision, 'allow')
-})
-
-test('R4: ctx.cwd resolves relative rm targets (D5)', () => {
-  const ctx = { ...P, cwd: '/home/u/repo/sub' }
-  assert.equal(classify('rm -rf ..', ctx).rule, 'rm-rf-repo-root')
-  assert.equal(classify('rm -rf ../..', ctx).decision, 'deny')
-  assert.equal(classify('rm -rf dist', ctx).decision, 'allow')
-})
-
-test('R4: classify never throws on malformed input', () => {
-  for (const cmd of ['', '   ', '"', "'", '`', '$(', '<<', 'rm -rf $(', 'rm -rf `', '))))', 'rm', 'git', 'rm -rf \\']) {
-    assert.doesNotThrow(() => classify(cmd, P), JSON.stringify(cmd))
-  }
-  assert.equal(classify('', P).decision, 'allow')
-})
-
-test('R4: a command with no rule keyword is allowed with rule "none"', () => {
-  const r = classify('ls -la', P)
-  assert.deepEqual([r.decision, r.rule], ['allow', 'none'])
-})
-
-test('R15: rm -r without -f says "recursive rm" in the reason', () => {
-  assert.match(classify('rm -r ~', P).reason, /recursive rm/i)
-})
-
-test('R5: unattended reason carries the documented prefix', () => {
-  const r = classify('git reset --hard', U)
-  assert.ok(r.reason.startsWith('unattended run (.a5c/forge/unattended is fresh): '), r.reason)
-})
-
-test('R5: an unattended ask is deny but an unattended allow stays allow', () => {
-  assert.equal(classify('git reset --hard', { ...P, unattended: false }).decision, 'ask')
-  assert.equal(classify('git reset --hard', { ...P, unattended: true }).decision, 'deny')
-  assert.equal(classify('ls', { ...P, unattended: true }).decision, 'allow')
-})
 
 test('R4: RULES is a frozen table covering every documented rule id', () => {
   assert.ok(Object.isFrozen(RULES))

@@ -52,7 +52,8 @@
       "^R4: ",
       "tests/forge-guard.test.mjs",
       "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs"
+      "tests/forge-guard-bypasses.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
     "expectStdout": "fail 0$"
@@ -66,7 +67,8 @@
       "^R5: ",
       "tests/forge-guard.test.mjs",
       "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs"
+      "tests/forge-guard-bypasses.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
     "expectStdout": "fail 0$"
@@ -93,7 +95,8 @@
       "^R10: ",
       "tests/forge-guard.test.mjs",
       "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs"
+      "tests/forge-guard-bypasses.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
     "expectStdout": "fail 0$"
@@ -106,7 +109,8 @@
       "--test-name-pattern",
       "^R11: ",
       "tests/forge-guard.test.mjs",
-      "tests/forge-guard-arc.test.mjs"
+      "tests/forge-guard-arc.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
     "expectStdout": "fail 0$"
@@ -134,7 +138,8 @@
       "^R15: ",
       "tests/forge-guard.test.mjs",
       "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs"
+      "tests/forge-guard-bypasses.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
     ],
     "expectExit": 0,
     "expectStdout": "fail 0$"

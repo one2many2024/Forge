@@ -329,6 +329,9 @@ from the plugin (ship):
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /
   `--clear-unattended <id>` is the marker CLI `commands/ship.md` calls.
+- **`forge-guard-lex.mjs`**, **`forge-guard-paths.mjs`**, **`forge-guard-rules.mjs`** — the guard's
+  shell lexer and keyword prefilter, its prefix stripping and path resolution, and its per-command
+  rules. `forge-guard.mjs` imports them; like it, they run from the plugin and are never copied.
 
 ---
 
