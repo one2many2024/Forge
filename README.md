@@ -371,6 +371,12 @@ from the plugin (ship):
   picks the backend, calls the model, normalises the output into one fail-open JSON envelope.
 - **`forge-evidence.mjs`** — freezes the requirements at plan approval, then re-runs every declared
   proof and renders the PR's Evidence section into the repo's own PR template.
+- **`forge-qa.mjs`** — Preview QA's deterministic half: `config` reads the `qa` block of
+  `.a5c/forge.json` (off unless `qa.enabled` is `true`), and `resolve` picks the preview to test,
+  bound to the PR head SHA — the GitHub deployment's own URL first, a `previewUrl` template only
+  when `qa.shaProbe` confirms the SHA, otherwise ⚠️ skipped with the reason. Reads
+  `VERCEL_AUTOMATION_BYPASS_SECRET` from the environment only and scrubs it from all output.
+  Always exits 0.
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /
