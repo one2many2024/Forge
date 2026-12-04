@@ -263,7 +263,8 @@ function previewOriginOf(url) {
 }
 
 // The resolve binding: when resolve recorded the preview it confirmed (RESOLVE_FILE), run only
-// tests that origin at that sha. Without a record, usableWebUrl alone applies.
+// tests that origin at that sha. Without a record, usableWebUrl alone applies; resolve never
+// reports a confirmed url it could not record (it skips instead).
 function bindingProblem(io, origin, sha) {
   const rec = io.readJson(RESOLVE_FILE)
   if (rec === null) return null
@@ -331,10 +332,10 @@ export async function cmdRun({ url, routesFile, sha, branch, source }, cfg, io, 
   }
   const result = carryRefutations(base, Array.isArray(prior?.refutations) ? prior.refutations : [])
   const failed = io.writeJson(RESULT_FILE, result)
+  // No persisted result, no "ran": the gate and the evidence read the file, not this line.
+  if (failed) return io.emit({ status: 'skipped', reason: `result file not written: ${failed}`, testedSha: null, rows: 0, findings: [] })
   const findings = result.rows.flatMap((row) => row.findings
     .filter((f) => isFindingFailing(f, qa.strictThirdParty))
     .map((f) => summaryFinding({ ...f, route: row.route, viewport: row.viewport })))
-  return io.emit({
-    status: 'ran', reason: failed ? `result file not written: ${failed}` : null, testedSha: sha, rows: result.rows.length, findings,
-  })
+  return io.emit({ status: 'ran', reason: null, testedSha: sha, rows: result.rows.length, findings })
 }

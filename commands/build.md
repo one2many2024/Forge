@@ -227,9 +227,10 @@ completion proof, applying the arc at every phase:
      `.a5c/forge/qa.resolve.json`, which is never committed. On a skip, run
      `node scripts/forge-qa.mjs open-items`, commit `SKIPPED.md` and `.a5c/forge/qa.result.json`,
      push, and go to step 6. A skip is ⚠️ with its reason, never a pass.
-  3. `node scripts/forge-qa.mjs routes --base <base> --out <temp file outside the repo>`, then
-     `node scripts/forge-qa.mjs run --url <url> --routes-file <that file> --sha <resolve's sha>`
-     (run requires `--sha`).
+  3. `node scripts/forge-qa.mjs routes --base <base> --out .a5c/forge/qa.routes.json`, then
+     `node scripts/forge-qa.mjs run --url <url> --routes-file .a5c/forge/qa.routes.json --sha <resolve's sha>`
+     (run requires `--sha`; both refuse a path outside `--cwd`). `.a5c/forge/qa.routes.json` is
+     local and never committed, like `qa.resolve.json`.
   4. Verify QA findings with skeptics like reviewer findings: the top 8 by severity, LOW included,
      at least one vote each. Findings beyond the top 8 count as failing, unverified, and still go
      to Resolve. A majority "not real" with evidence (file:line | URL | screenshot) is recorded

@@ -145,10 +145,11 @@ async function cmdResolve(flags, cfg, io) {
   const result = await resolvePreview({ cfg: cfg.qa, sha: head, branch, secret: io.secret }, io)
   if (result.skipped) return emitSkip(io, cfg, { branch, result })
   // The binding `run` checks: the origin and sha resolve confirmed. A failed write removes any
-  // stale record (writeJson), so run then falls back to the usableWebUrl rule alone.
+  // stale record (writeJson) and is a skip: a confirmed url without its record would reach run
+  // unbound, where only the usableWebUrl rule applies.
   const record = { schema: 1, url: result.url, origin: result.origin, sha: result.sha, source: result.source, generatedAt: new Date(io.now()).toISOString() }
   const failed = io.writeJson(RESOLVE_FILE, record)
-  if (failed) io.err(`forge-qa: could not record the resolved preview in ${RESOLVE_FILE}: ${failed}\n`)
+  if (failed) return emitSkip(io, cfg, { branch, result: skip(result.sha, `could not record the resolved preview in ${RESOLVE_FILE} (${failed})`) })
   return io.emit(result)
 }
 

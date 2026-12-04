@@ -240,6 +240,8 @@ rule only keeps the secret off plaintext HTTP, and an attacker's host can serve 
 template is used only when GitHub cannot confirm a deployment and `qa.shaProbe` returns the full
 head SHA (a short SHA or prefix never matches). Resolve records what it confirmed in
 `.a5c/forge/qa.resolve.json` (local, never committed), and `run` refuses any other origin or SHA.
+If that record cannot be written, resolve skips. The routes list `run` reads is
+`.a5c/forge/qa.routes.json`, also local and never committed.
 
 > **Branch-alias warning.** A Vercel branch alias is one DNS label of at most 63 characters; for a
 > long branch name Vercel truncates it and appends a hash Forge cannot reproduce. Forge skips
@@ -325,6 +327,7 @@ prints these:
 | `run needs --url <https preview URL, or http on localhost / 127.0.0.1>` | `run`'s `--url` is missing or not a usable preview URL |
 | `--url origin <origin> is not the resolved preview origin <origin> in .a5c/forge/qa.resolve.json` | `run` was pointed at an origin `resolve` did not confirm |
 | `--sha <sha7> is not the sha resolve confirmed (<sha7>)` | `run` was given a SHA `resolve` did not confirm |
+| `could not record the resolved preview in .a5c/forge/qa.resolve.json (<code>)` | `resolve` confirmed a preview but could not write the record `run` is bound to |
 | `branch "<branch>" gives no usable screenshots folder (docs/pr/<slug>/qa)` | the branch name gives no usable `docs/pr/<slug>` folder |
 | `run needs --routes-file <file>` | no `--routes-file` |
 | `routes file <file> is outside --cwd` | the routes file is outside the target repo |
@@ -337,6 +340,7 @@ prints these:
 | `preview redirected off-origin (likely protection/SSO)` | the first route ended on another origin (on later routes it is a HIGH finding) |
 | `forge-qa <subcommand> failed: <message>` | an unexpected error inside `resolve` or `run`; it never blocks |
 | `<reason>; result file not written: <why>` | any of the above, when the skipped `qa.result.json` could not be written |
+| `result file not written: <why>` | `run` visited the preview but could not write `qa.result.json`; it is never reported as ran |
 
 The evidence table, `forge-summary.mjs` and `forge-qa.mjs table` show these when there is no
 usable result for the branch: `QA did not run (qa.result.json missing)`,

@@ -9,7 +9,7 @@
       "tests/forge-qa-resolve.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R10: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R5": {
     "type": "command",
@@ -21,7 +21,7 @@
       "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R5: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R9": {
     "type": "command",
@@ -33,7 +33,7 @@
       "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R9: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R12": {
     "type": "command",
@@ -45,7 +45,7 @@
       "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R12: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R13": {
     "type": "command",
@@ -57,7 +57,7 @@
       "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R13: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R14": {
     "type": "command",
@@ -69,7 +69,7 @@
       "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R14: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R4": {
     "type": "command",
@@ -87,7 +87,7 @@
       "tests/forge-evidence-qa-review.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R4: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R6": {
     "type": "command",
@@ -102,7 +102,7 @@
       "tests/forge-evidence-qa-review.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R6: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R11": {
     "type": "command",
@@ -117,7 +117,7 @@
       "tests/forge-evidence-qa-review.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R11: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R1": {
     "type": "command",
@@ -130,7 +130,7 @@
       "tests/build-qa.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R1: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R2": {
     "type": "command",
@@ -143,7 +143,7 @@
       "tests/build-qa.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R2: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R3": {
     "type": "command",
@@ -156,7 +156,7 @@
       "tests/build-qa.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R3: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R7": {
     "type": "command",
@@ -169,7 +169,7 @@
       "tests/build-qa.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R7: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R8": {
     "type": "command",
@@ -181,6 +181,6 @@
       "tests/version-docs-qa.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^ℹ fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R8: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   }
 }

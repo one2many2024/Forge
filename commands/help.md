@@ -105,6 +105,7 @@ QA off both flows keep the 0.7.0 order.
   - `run needs --url <https preview URL, or http on localhost / 127.0.0.1>`
   - `--url origin <origin> is not the resolved preview origin <origin> in .a5c/forge/qa.resolve.json`
   - `--sha <sha7> is not the sha resolve confirmed (<sha7>)`
+  - `could not record the resolved preview in .a5c/forge/qa.resolve.json (<code>)`
   - `branch "<branch>" gives no usable screenshots folder (docs/pr/<slug>/qa)`
   - `run needs --routes-file <file>`
   - `routes file <file> is outside --cwd`
@@ -117,6 +118,7 @@ QA off both flows keep the 0.7.0 order.
   - `preview redirected off-origin (likely protection/SSO)`
   - `forge-qa <subcommand> failed: <message>` (an unexpected error; never blocks)
   - `<reason>; result file not written: <why>`
+  - `result file not written: <why>` (run, when qa.result.json could not be written)
   Also, with no usable result for the branch, the evidence table, summary and `table` show `QA did not run (qa.result.json missing)`, `QA did not run (qa.result.json unreadable)`, `qa.result.json is from branch <branch>`, `QA is enabled but did not run on this branch`, `QA ran but recorded no rows` or `no reason recorded`. An evidence row for a skipped result reads `QA skipped — <reason>`; QA off is `not configured`, which
   adds no open item.
 - **Workflow-decided reasons** (ship):
