@@ -70,5 +70,44 @@
     ],
     "expectExit": 0,
     "expectStdout": "^ℹ fail 0$"
+  },
+  "R4": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R4: ",
+      "tests/forge-evidence-qa.test.mjs",
+      "tests/forge-summary-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R6": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R6: ",
+      "tests/forge-evidence-qa.test.mjs",
+      "tests/forge-summary-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R11": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R11: ",
+      "tests/forge-evidence-qa.test.mjs",
+      "tests/forge-summary-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
   }
 }
