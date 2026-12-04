@@ -1,1 +1,8 @@
-{}
+{
+  "R10": {
+    "type": "command",
+    "run": ["node", "--test", "--test-name-pattern", "^R10: ", "tests/forge-qa-resolve.test.mjs"],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  }
+}
