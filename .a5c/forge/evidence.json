@@ -1,7 +1,73 @@
 {
   "R10": {
     "type": "command",
-    "run": ["node", "--test", "--test-name-pattern", "^R10: ", "tests/forge-qa-resolve.test.mjs"],
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R10: ",
+      "tests/forge-qa-resolve.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R5": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R5: ",
+      "tests/forge-qa-run.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R9": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R9: ",
+      "tests/forge-qa-run.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R12": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R12: ",
+      "tests/forge-qa-run.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R13": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R13: ",
+      "tests/forge-qa-run.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R14": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R14: ",
+      "tests/forge-qa-run.test.mjs"
+    ],
     "expectExit": 0,
     "expectStdout": "^ℹ fail 0$"
   }
