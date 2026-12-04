@@ -383,6 +383,9 @@ from the plugin (ship):
   of an enabled config writes a skipped `.a5c/forge/qa.result.json`, so a stale result never
   passes. Reads `VERCEL_AUTOMATION_BYPASS_SECRET` from the environment only and scrubs it from
   all output. config and resolve always exit 0; an unknown subcommand exits 2.
+- **`forge-qa-config.mjs`**, **`forge-qa-resolve.mjs`** — `forge-qa.mjs`'s modules: the `qa`
+  config reader, slugs, template and secret scrubber; and the GitHub-deployment / `shaProbe`
+  preview resolution. `forge-qa.mjs` is the CLI and re-exports both.
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /
