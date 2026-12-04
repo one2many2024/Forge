@@ -4,9 +4,18 @@
 // draft -> QA -> ready in its "Runs unattended" bullet and no new args (owner decision G2).
 //
 // @mutation-verified
-//   (pending: recorded by the implementation commit, once the block exists to be broken.)
-//   Planned mutations: move the block above the Evidence bullet; drop `gh pr ready`; say refute
-//   outside Verify; add text outside the markers; delete the ship.md sentence.
+//   Each mutation was applied, this file was run, and the file restored (all 10 pass again):
+//   - Moved the marked block above the Evidence-task bullet in build.md: the "block removed
+//     equals 0.7.0", "0.7.0 Evidence and PR bullets verbatim" and "right after the Evidence-task
+//     bullet" tests failed.
+//   - Replaced "run `gh pr ready` only" with "mark it ready only": "R7: gh pr ready happens after
+//     sign-off…" failed.
+//   - Changed "refute` only from the Verify step" to "refute` from the Resolve step": "R3: refute
+//     is only called from Verify…" failed.
+//   - Added "Extra line." just above the start marker: "R1: build.md with the forge-qa block
+//     removed equals the 0.7.0 build.md" failed.
+//   - Deleted the draft -> QA -> ready sentence from ship.md's "Runs unattended" bullet: "R1:
+//     ship.md describes draft -> QA -> ready…" failed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

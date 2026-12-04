@@ -48,7 +48,10 @@ If the task portion is empty, ask the user for the task prompt and stop.
 - **Runs unattended to a PR.** The Workflow performs: reuse-audit → plan → **freeze
   requirements** → TDD tests → implement → scope → parallel review battery → adversarial
   verify → resolve → full gate → **evidence** → commit → push → **do-NOT-merge PR** →
-  gap-audit, then returns a structured report.
+  gap-audit, then returns a structured report. When `.a5c/forge.json` turns preview checks on,
+  the PR opens as a draft, Preview QA then runs against the pushed preview (skeptic Verify,
+  Resolve, at most one re-run, verify-head, evidence re-run), and the PR is marked ready only
+  after QA, with a green gate. The Workflow reads that config itself; there are no new args.
 - **Evidence-backed PR.** With no human present, the frozen requirements come from the repo's
   acceptance spec or the task prompt only (`node scripts/forge-evidence.mjs freeze`, never
   `--plan-file`, never `--force`); any `plan`-origin row is shown as *agent-added*. The

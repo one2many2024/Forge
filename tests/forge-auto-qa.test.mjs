@@ -5,10 +5,21 @@
 // phase() sequence equals 0.7.0's and every other prompt is byte-identical to 0.7.0.
 //
 // @mutation-verified
-//   (pending: recorded by the implementation commit, once the engine exists to be broken.)
-//   Planned mutations: drop the DRAFT wording from the ship prompt; move qa:artifacts after
-//   evidence:post-qa; let the re-run loop run a third time; add `forge-qa.mjs refute` to the
-//   resolve:qa prompt; let a non-true qa:config value enable QA.
+//   Each mutation was applied to workflows/forge-auto.js, this file was run, and the file restored
+//   (all 22 pass again after each restore):
+//   - Replaced "open the PR as a DRAFT." with "open the PR." and dropped "stays a DRAFT" from
+//     QA_SHIP_NOTE: "R2: every QA agent runs after ship…" failed.
+//   - Moved the qa:artifacts call after the verify-head call in checkHead (artifacts no longer
+//     before verify-head): "R7: qa:artifacts, then qa:verify-head…" and "R7: verify-head not ok
+//     with no re-run used…" failed.
+//   - Let the re-run happen twice (`qa.reruns < 1` -> `< 2`): "R7: verify-head not ok with the
+//     re-run already used…" failed (qa:run-2 ran twice).
+//   - Added "run forge-qa.mjs refute" to the resolve:qa prompt: SURVIVED. The only test that
+//     scans every prompt for refute is the all-refuted one, where resolve:qa never runs. The same
+//     text added to the qa:run prompt instead made "R3: a refuted finding is refuted by a
+//     qa-refute agent…" fail. Gap: the resolve:qa prompt is not covered by the refute scan.
+//   - Let any truthy enabled enable QA (`v.enabled !== true` -> `!v.enabled`): "R1: a qa:config
+//     result of anything but {enabled:true}…" failed (enabled:1 enabled QA).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
