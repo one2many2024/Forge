@@ -62,7 +62,7 @@ export const RULES = Object.freeze([
   rule('git-discard-worktree', 'ask', 'git checkout -- <paths>, git checkout ., or a git restore that touches the worktree'),
   rule('find-delete-outside', 'ask', 'find … -delete with a start path outside the repo or unresolved'),
   rule('xargs-rm', 'ask', 'xargs … rm …'),
-  rule('sql-destructive', 'deny', 'DROP TABLE/SCHEMA/DATABASE, TRUNCATE, or DELETE FROM without WHERE through psql, mysql, sqlite3, supabase db execute or prisma db execute'),
+  rule('sql-destructive', 'deny', 'DROP TABLE/SCHEMA/DATABASE, TRUNCATE, or DELETE FROM without WHERE through psql, mysql, mariadb, sqlite3, supabase db execute or prisma db execute'),
   rule('supabase-reset-remote', 'deny', 'supabase db reset --linked or --db-url'),
   rule('supabase-reset-local', 'ask', 'supabase db reset (local)'),
   rule('vercel-prod', 'deny', 'vercel --prod, --target production, promote, rm, remove'),

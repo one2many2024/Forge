@@ -295,7 +295,7 @@ the session's cwd, including Windows forms (`C:\…`, `/c/…`, `%USERPROFILE%`;
 | `git-discard-worktree` | ask | `git checkout -- <paths>`, `git checkout .`, and any `git restore` that touches the worktree (not `--staged` alone) |
 | `find-delete-outside` | ask | `find … -delete` with a start path outside the repo or unresolved (inside the repo it is allowed) |
 | `xargs-rm` | ask | `xargs … rm …` |
-| `sql-destructive` | deny | `DROP TABLE/SCHEMA/DATABASE`, `TRUNCATE`, or `DELETE FROM` without `WHERE`, run through `psql`, `mysql`, `sqlite3`, `supabase db execute` or `prisma db execute` (arguments, heredoc, here-string or piped-in text). SQL words elsewhere (`grep "DROP TABLE"`, `echo`, `git log -S`) are fine |
+| `sql-destructive` | deny | `DROP TABLE/SCHEMA/DATABASE`, `TRUNCATE`, or `DELETE FROM` without `WHERE`, run through `psql`, `mysql`, `mariadb`, `sqlite3`, `supabase db execute` or `prisma db execute` (arguments, heredoc, here-string or piped-in text). SQL words elsewhere (`grep "DROP TABLE"`, `echo`, `git log -S`) are fine |
 | `supabase-reset-remote` | deny | `supabase db reset --linked` or `--db-url` |
 | `supabase-reset-local` | ask | `supabase db reset` (local) |
 | `vercel-prod` | deny | `vercel --prod`, `vercel deploy --prod`, `--target production`, `vercel promote`, `vercel rm`, `vercel remove` |
