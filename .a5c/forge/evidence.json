@@ -155,5 +155,33 @@
     ],
     "expectExit": 0,
     "expectStdout": "fail 0$"
+  },
+  "R7": {
+    "type": "manual",
+    "reason": "per-item Linux npm test gates recorded in the babysitter run journal and listed in the PR body"
+  },
+  "R8": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R8: ",
+      "tests/version-docs.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "fail 0$"
+  },
+  "R13": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R13: ",
+      "tests/version-docs.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "fail 0$"
   }
 }
