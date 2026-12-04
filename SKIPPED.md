@@ -2,7 +2,7 @@
 
 Forge is a Claude Code plugin: Markdown commands, a Workflow script, a `PreToolUse` hook and
 dependency-free Node and Bash helpers. It has no Next.js app, no database, no browser UI and no
-build step. The one suite that exists, `npm test` (`node --test`, 890 tests: 883 pass, 7 skipped,
+build step. The one suite that exists, `npm test` (`node --test`, 896 tests: 889 pass, 7 skipped,
 0 fail), was run in full on Windows at the end of this branch; the authoritative run is on Linux
 (WSL Ubuntu). The 7 skips are the two Playwright integration files (see Open items). A skip is
 not a pass; each entry below says why the suite cannot run here and what would change that.
@@ -22,5 +22,5 @@ not a pass; each entry below says why the suite cannot run here and what would c
 - [ ] The Playwright integration tests skip in Forge: `tests/forge-qa-integration.test.mjs` and `tests/forge-qa-integration-lna.test.mjs` skip as a whole because Playwright is not resolvable from the Forge repo (zero runtime dependencies, X5). The origin-scoped bypass is therefore proven in a real browser only by a manual run with Playwright installed.
 - [ ] With a real Playwright, the frozen `tests/forge-qa-integration.test.mjs` fails under Chromium Local Network Access: with the bypass secret set, the preview document is answered through `route.fulfill` and lands in the public address space, so Chromium blocks the third-party requests to the second `127.0.0.1` origin before they leave the browser and the "requested on the other origin" assertion fails. Production previews and their third parties are public, so they are not affected. `tests/forge-qa-integration-lna.test.mjs` launches the test browser with Local Network Access checks off (a test-only `launchArgs` seam) and passes 3/3 live with Playwright 1.58.2. The frozen test is not edited; decide whether to change it in a later release.
 - [ ] Agent-driven interactive flows (clicking through forms, signing in) are not tested by Preview QA: it loads each route and records what the page does on its own. Out of scope for 0.8.0.
-- [x] `tests/forge-codex-review.test.mjs` failed 22 of 28 tests on Windows. Fixed in this branch's 0.7.0 predecessor (51ce104, 312c1f5): the harness now passes `SystemRoot`/`ComSpec`/`PATHEXT`/`windir` and puts git and System32 on `PATH`, and the script reports git failures as unavailable. Owner decision, superseding D1.
+- [x] `tests/forge-codex-review.test.mjs` failed 22 of 28 tests on Windows. Fixed in 0.7.0 (PR #5, 51ce104, 312c1f5), which this branch builds on, so it is fixed in this branch's history: the harness now passes `SystemRoot`/`ComSpec`/`PATHEXT`/`windir` and puts git and System32 on `PATH`, and the script reports git failures as unavailable. Owner decision, superseding D1.
 - [ ] `forge-guard.mjs --mark-unattended` outside a git repo prints `forge-guard: not a git repo; unattended marker not set` to stderr and exits 0, not 1. A frozen test pins that exit code (R12), so it stays; `commands/ship.md` compensates by stopping, without invoking the Workflow, when no `FORGE_UNATTENDED_RUN_ID` is printed. Decide in a later release whether it should exit non-zero.

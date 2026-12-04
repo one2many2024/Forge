@@ -24,12 +24,16 @@
   not-ok `verify-head`, never clears that failure: the PR stays draft.
   An agent failure is not a skip: a QA agent that throws or returns nothing ends QA as
   `QA agent <label> failed` and the PR stays draft.
+  Workflow-decided skips (`branch unknown`, `agent/budget ceiling`, `QA did not run`) count like
+  an agent failure: they DO keep the PR draft.
 - **SHA binding.** QA tests only a preview built from the PR head SHA. A successful GitHub
   deployment for exactly that SHA wins, and QA runs on that deployment's own `environment_url`
   (never `target_url` / `log_url`), even when a `previewUrl` template is also set. Only
-  deployments and statuses created by `qa.deploymentCreators` (default `["vercel[bot]"]`) count,
-  and the URL must be `https://` (or localhost), so another app with `deployments:write` cannot
-  point the bypass secret at its own host. The `previewUrl` template is used only when GitHub
+  deployments and statuses created by `qa.deploymentCreators` (default `["vercel[bot]"]`) count.
+  That creator filter is what stops another app with `deployments:write` from pointing the bypass
+  secret at its own host; the `https://` (or localhost) rule only keeps it off plaintext HTTP.
+  `deploymentCreators: []` removes that defence, so it is safe only with no bypass secret set.
+  The `previewUrl` template is used only when GitHub
   cannot confirm a deployment and `qa.shaProbe` returns the full head SHA. `resolve` records what
   it confirmed in `.a5c/forge/qa.resolve.json` (local, never committed) and `run` refuses any
   other origin or SHA. A branch alias over 63 characters is skipped rather than guessed, because
@@ -63,33 +67,62 @@
   <reason>` or `QA: not configured`.
 - **Every skip is ⚠️ with its reason, never a pass**, and (except "not configured") adds
   `- [ ] Preview QA ⚠️ skipped — <reason> (<sha7>)` to `SKIPPED.md` and the PR's "Not covered by
-  this PR". The reasons, as printed:
+  this PR". The reasons `forge-qa.mjs` prints:
+  - `head SHA unknown (need a full 40-hex --sha)`
   - `enabled but no preview URL source`
   - `URL never ready within <n>s`
   - `only stale deployments (for <sha7>), none for <sha7>`
   - `preview deployment for <sha7> failed (<state>)`
   - `cannot confirm preview is built from <sha7>`
+  - `branch has no usable slug for the previewUrl template`
+  - `previewUrl is not a valid URL after substitution`
   - `branch alias label exceeds 63 chars; Vercel truncates it — rely on fromGithubDeployments`
   - `preview is protected; set VERCEL_AUTOMATION_BYPASS_SECRET`
+  - `preview is protected (probe redirected to <origin>); …`
   - `preview rejected the bypass secret (<status>)`
+  - `tested SHA unknown; pass --sha <40-hex head SHA> from resolve`
+  - `run needs --url <https preview URL, or http on localhost / 127.0.0.1>`
+  - `--url origin <origin> is not the resolved preview origin <origin> in .a5c/forge/qa.resolve.json`
+  - `--sha <sha7> is not the sha resolve confirmed (<sha7>)`
+  - `branch "<branch>" gives no usable screenshots folder (docs/pr/<slug>/qa)`
+  - `run needs --routes-file <file>`
+  - `routes file <file> is outside --cwd`
+  - `routes file <file> is missing or not { "routes": [...] }`
+  - `no routes to visit`
   - `Playwright not installed in target repo`
   - `Playwright browsers not installed; run npx playwright install chromium`
+  - `browser launch failed: <first line of the error>`
   - `run timed out after <n>s`
-  - `no routes to visit`
   - `preview redirected off-origin (likely protection/SSO)`
+  - `forge-qa <subcommand> failed: <message>` (an unexpected error; never blocks)
+  - `<reason>; result file not written: <why>`
+  And with no usable result for the branch, the evidence table, summary and `table` show `QA did not run (qa.result.json missing)`, `QA did not run (qa.result.json unreadable)`, `qa.result.json is from branch <branch>`, `QA is enabled but did not run on this branch`, `QA ran but recorded no rows` or `no reason recorded`. An evidence row for a skipped result reads `QA skipped — <reason>`; QA off is `not configured`, which
+  adds no open item.
+  The workflow decides these itself:
+  - `qa:resolve returned no url`, `qa:resolve returned a url without a 40-hex sha`, `qa:resolve returned an unusable url or source`, `qa:run reported status <status>` (skips, like the script's)
+  - `branch unknown`, `agent/budget ceiling` (printed `Preview QA skipped: agent/budget ceiling`) and `QA did not run`: workflow-decided, they count like an agent failure and keep the PR draft
+  - `QA re-run skipped after <n> failing finding(s): <reason>` (or `after verify-head not ok (<why>)`) and `the Preview QA skip was not recorded by qa:open-items (<reason>)` keep the PR draft
+  - `QA agent <label> failed` / `Preview QA failed (<error>)`: an agent failure, not a skip
 - **New scripts:** `forge-qa.mjs` (the CLI: `config`, `resolve`, `routes`, `run`, `refute`,
   `verify-head`, `open-items`, `table`) and its modules `forge-qa-config.mjs`,
   `forge-qa-resolve.mjs`, `forge-qa-routes.mjs`, `forge-qa-run.mjs`, `forge-qa-collect.mjs`,
   `forge-qa-findings.mjs`, `forge-qa-head.mjs` and `forge-qa-evidence.mjs`. All dependency-free.
 - **Docs:** README `## Preview QA` (the config block, the bypass secret, SHA binding and the
   branch-alias warning, draft-then-ready, every skip reason, refutations, `verify-head`, the
-  Vercel Ignored Build Step tip for commits touching only `docs/pr/**` and `.a5c/**`, committed
-  screenshots); `/forge:help` gains a short Preview QA section.
-- **Tests:** `node --test` runs 890 tests (605 in 0.7.0): 883 pass, 7 skipped, 0 fail on
+  Vercel Ignored Build Step tip, committed screenshots); `/forge:help` gains a short Preview QA
+  section. The Ignored Build Step tip skips previews only and diffs against the last deployed
+  commit, never `HEAD^` alone, so production always builds (a rebase or fast-forward merge can
+  end in an artifact-only commit):
+  `[ "$VERCEL_ENV" != production ] && git diff --quiet "${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}" HEAD -- . ':(exclude)docs/pr/**' ':(exclude).a5c/**'`.
+  Vercel: exit `0` skips the build, `1` builds. It runs in the Root Directory, so as written it is
+  for a repo-root Root Directory; a monorepo uses `':(top)'` and `':(top,exclude)…'` pathspecs.
+- **Tests:** `node --test` runs 896 tests (605 in 0.7.0): 889 pass, 7 skipped, 0 fail on
   Windows. The 7 skips are the two Playwright integration files. New: `forge-qa-resolve`,
   `forge-qa-run`, `forge-qa-table`, `forge-qa-integration`, `forge-qa-integration-lna`,
-  `forge-evidence-qa`, `forge-summary-qa`, `forge-auto-qa`, `build-qa`, `version-docs-qa` and
-  their `-review` follow-ups.
+  `forge-evidence-qa`, `forge-summary-qa`, `forge-auto-qa`, `build-qa`, `version-docs-qa`, and the
+  review follow-ups `forge-qa-resolve-review`, `forge-qa-run-review`, `forge-evidence-qa-review`,
+  `forge-auto-qa-review` and `version-docs-qa-review` (which extracts every skip-reason literal
+  from the scripts and the workflow and fails when the README, help or this entry misses one).
 - **Open items:**
   - Agent-driven interactive flows (clicking through forms, signing in) are out of scope for
     0.8.0: QA loads each route and records what the page does on its own.
