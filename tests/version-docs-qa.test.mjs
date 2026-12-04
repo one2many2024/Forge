@@ -5,13 +5,24 @@
 // Only text that is TRUE of the code is pinned: the skip reasons below are the strings the
 // scripts and the workflow emit (forge-qa-resolve.mjs, forge-qa-run.mjs, forge-auto.js).
 //
-// @mutation-verified: PENDING. These tests are written red, before the docs exist, so there is
-// nothing to mutate yet. After the implementation lands, apply each mutation alone, run this file,
-// restore, and replace this paragraph with what happened (the existing version-docs.test.mjs
-// block shows the format). Planned mutations: plugin.json "version" 0.8.0 -> 0.7.0; marketplace
-// plugin entry version -> 0.7.0; delete "qa.deploymentCreators" from the README; delete the
-// "Local Network Access" Open item from SKIPPED.md; change "agent failure" wording in the README so
-// it says a failed agent is a skip; delete the forge-qa-routes.mjs entry from "Helper scripts".
+// @mutation-verified (2026-12-05, Windows, after the docs landed). Each mutation was applied alone,
+// this file was run, and the file was restored; after all six the file passes 18/18 again.
+// - plugin.json "version" 0.8.0 -> 0.7.0: "R8: plugin.json, marketplace.json (entry and top
+//   level) and the top CHANGELOG heading are all 0.8.0" failed. Restored: passed.
+// - marketplace.json plugins[0].version 0.8.0 -> 0.7.0: the same test failed. Restored: passed.
+// - README: every "deploymentCreators" renamed (removing only the "qa.deploymentCreators" spelling
+//   would not fail, because the section also names the bare key in the JSON block and the table):
+//   "R8: the README has a Preview QA section with the qa config block, every key and the default
+//   creators" failed. Restored: passed.
+// - SKIPPED.md: the "Local Network Access" Open item deleted: "R8: SKIPPED.md Open items cover
+//   the skipped Playwright integration test, the Local Network Access failure, and no CI" failed.
+//   Restored: passed.
+// - README: "An agent failure is not a skip:" -> "An agent failure counts as a skip:": "R8: the
+//   README Preview QA section lists every skip reason, the draft-then-ready flow and the ready
+//   rules" failed. Restored: passed.
+// - README "Helper scripts": the `forge-qa-routes.mjs` entry renamed away: "R8: the README
+//   "Helper scripts" section lists forge-qa.mjs, forge-qa-run.mjs and forge-qa-routes.mjs" failed.
+//   Restored: passed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

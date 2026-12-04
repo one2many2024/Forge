@@ -54,6 +54,45 @@ without re-running the work, so review asks "is the proof convincing?" rather th
 - **Your template stays.** The section is inserted into the repo's own
   `.github/PULL_REQUEST_TEMPLATE.md` (an existing Evidence/Test section is filled), never replacing it.
 
+## Preview QA (opt-in)
+Off unless `.a5c/forge.json` → `"qa": { "enabled": true, … }`. After the push, Forge opens the PR's
+Vercel preview in a real browser (Playwright from the target repo, library API only) and records
+console/page errors, failed requests, overflow and RTL contradictions per route × viewport. With
+QA off both flows keep the 0.7.0 order.
+- **Keys:** `enabled`, `previewUrl` (`{branch}` template), `fromGithubDeployments`, `environment`,
+  `deploymentCreators` (default `["vercel[bot]"]`), `shaProbe`, `waitSeconds`, `runTimeoutSeconds`,
+  `routes`, `viewports`, `ignoreRequests`, `ignore`, `strictThirdParty`, `maxScreenshots`.
+- **Draft, then ready:** the PR opens as a draft; QA → Verify → Resolve → at most one re-run →
+  `verify-head` → evidence re-run; `gh pr ready` only with a green gate, no failing QA finding
+  and `verify-head` ok. A QA skip does not block ready on its own (it is ⚠️ with an open item,
+  never a pass), but a skip on the re-run after a failing pass keeps the draft.
+  An agent failure is not a skip: `QA agent <label> failed` keeps the PR draft.
+- **SHA binding:** the GitHub deployment's own URL for the head SHA wins; the `previewUrl` template
+  only when `shaProbe` returns the head SHA. Vercel truncates branch aliases over 63 chars, so
+  prefer the deployment URL for long branch names.
+- **`VERCEL_AUTOMATION_BYPASS_SECRET`:** environment only (never argv, never on disk), sent only
+  to the exact preview origin, scrubbed from all output; tracing, video and HAR stay off.
+- **Refutations:** only the Verify step can refute a finding (`forge-qa.mjs refute`, evidence +
+  majority votes); a refuted row shows `✅ pass · n refuted`. Third-party findings are LOW and do
+  not fail a row unless `strictThirdParty`.
+- **Screenshots** are committed under `docs/pr/<branch-slug>/qa/` and can show app data; the
+  scrubber does not touch images.
+- **Tip:** a Vercel Ignored Build Step that skips commits touching only `docs/pr/**` and `.a5c/**`.
+- **Skip reasons** (each ⚠️ with an open item, never a pass):
+  - `enabled but no preview URL source`
+  - `URL never ready within <n>s`
+  - `only stale deployments (for <sha7>), none for <sha7>`
+  - `preview deployment for <sha7> failed (<state>)`
+  - `cannot confirm preview is built from <sha7>`
+  - `branch alias label exceeds 63 chars; Vercel truncates it …`
+  - `preview is protected; set VERCEL_AUTOMATION_BYPASS_SECRET`
+  - `preview rejected the bypass secret (<status>)`
+  - `Playwright not installed in target repo`
+  - `Playwright browsers not installed; run npx playwright install chromium`
+  - `run timed out after <n>s`
+  - `no routes to visit`
+  - `preview redirected off-origin (likely protection/SSO)`
+
 ## What stays human in BOTH modes (never automated)
 - **Merge to `main`** — always requires human review. Forge only ever opens a do-NOT-merge PR.
 - **Applying a migration to prod** — forge writes the migration into the PR; a human applies it.

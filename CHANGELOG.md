@@ -1,5 +1,107 @@
 # Changelog
 
+## 0.8.0
+
+- **New: Preview QA, opt-in.** Off unless `.a5c/forge.json` → `qa.enabled` is `true`. After the
+  branch is pushed, Forge opens the PR's Vercel preview in a real browser and records, per route ×
+  viewport, console errors, uncaught page errors, failed requests (≥ 400 or a network failure,
+  minus `qa.ignoreRequests`), horizontal overflow on `html`/`body`, and on `dir="rtl"` pages
+  direction contradictions (LOW, with a selector). Playwright comes from the target repo, library
+  API only: Forge adds no dependency, never loads the repo's `playwright.config` and never runs
+  its test runner. Routes are `qa.routes` plus routes derived from changed `app/**/page.*` files;
+  dynamic segments are listed as open items, and changed UI files that map to no visited route
+  are listed as not covered by preview QA. With QA off, build and ship keep the 0.7.0 phase order;
+  ship's only new agent is `qa:config`, which forwards `node scripts/forge-qa.mjs config`, and a
+  null, failed or unparseable answer is logged and means off.
+- **Draft, then ready.** With QA on, ship opens the PR as a draft (for a green and a red gate),
+  then runs resolve → run → skeptic Verify → Resolve → at most one QA re-run after fixes → commit
+  the QA artifacts → `verify-head` → evidence re-run → `gh pr ready`. Build pushes and opens the
+  draft PR right after the evidence task, shows the evidence table and the `forge-qa.mjs table`
+  QA table together at the final sign-off, and marks the PR ready after it. Ready needs a green
+  gate, a last QA pass that ran with no failing finding, and `verify-head` ok; otherwise the PR
+  stays draft with a comment giving the reason. A QA skip does not block `gh pr ready` on its own
+  (it is ⚠️ with an open item). A re-run whose QA skip comes after a failing pass, or after a
+  not-ok `verify-head`, never clears that failure: the PR stays draft.
+  An agent failure is not a skip: a QA agent that throws or returns nothing ends QA as
+  `QA agent <label> failed` and the PR stays draft.
+- **SHA binding.** QA tests only a preview built from the PR head SHA. A successful GitHub
+  deployment for exactly that SHA wins, and QA runs on that deployment's own `environment_url`
+  (never `target_url` / `log_url`), even when a `previewUrl` template is also set. Only
+  deployments and statuses created by `qa.deploymentCreators` (default `["vercel[bot]"]`) count,
+  and the URL must be `https://` (or localhost), so another app with `deployments:write` cannot
+  point the bypass secret at its own host. The `previewUrl` template is used only when GitHub
+  cannot confirm a deployment and `qa.shaProbe` returns the full head SHA. `resolve` records what
+  it confirmed in `.a5c/forge/qa.resolve.json` (local, never committed) and `run` refuses any
+  other origin or SHA. A branch alias over 63 characters is skipped rather than guessed, because
+  Vercel truncates it.
+- **Origin-scoped bypass secret.** `VERCEL_AUTOMATION_BYPASS_SECRET` is read from the environment
+  only (no flag, never in argv, never on disk) and removed from `process.env` once read. It is
+  added in a `context.route` handler only to requests whose origin is exactly the preview origin,
+  through `route.fetch` with `maxRedirects: 0`, so a redirect to another origin never carries it.
+  No context-wide header option is used; tracing, video and HAR stay off. A scrubber replaces the
+  secret (raw and URL-encoded) with `[redacted]` in every string the scripts print or write.
+- **Refutations are recorded and visible.** QA findings go through the same skeptic Verify as
+  reviewer findings (at least one vote each, LOW included). Only the Verify step refutes, with
+  `forge-qa.mjs refute --phase verify` plus evidence (`file:line`, a URL or a screenshot path) and
+  a majority `--votes k/n`; the arc passes reason and evidence through `refute --input <file>` so
+  skeptic text never reaches a shell. A refuted row renders `✅ pass · n refuted: <reasons>`,
+  never a plain pass, and the PR body gains a "Refuted QA findings" list. A refuted finding that
+  comes back on the re-run with the same signature (type + origin + message) stays refuted.
+  Findings from another origin are third-party, LOW, and fail a row only with
+  `qa.strictThirdParty`; `qa.ignore` drops findings by origin, `/regex/` or text.
+- **`verify-head`.** `forge-qa.mjs verify-head --tested <sha>` gates ready: the tested SHA must be
+  an ancestor of HEAD and the diff since it may touch only the QA screenshots and the five
+  generated `.a5c/forge/` files. Anything else re-runs QA (still at most once) or keeps the draft.
+- **Screenshots** are committed under `docs/pr/<branch-slug>/qa/`, CSS-scale and clipped to the
+  first 8000 CSS px. G4 as applied: a row with a failing finding always gets a screenshot, and
+  `qa.maxScreenshots` caps the clean rows only. Screenshots can show app data; the scrubber does
+  not touch images.
+- **Evidence.** New proof type `{ "type": "qa", "route", "viewport" }`, graded by
+  `forge-evidence.mjs` from `qa.result.json`: ✅ for a row with no failing finding and a committed
+  screenshot, ❌ with findings, ⚠️ open when QA skipped, did not run on this branch or has no such
+  row. `forge-summary.mjs` prints `QA: <routes>×<viewports>, <n> findings`, `QA: ⚠️ skipped —
+  <reason>` or `QA: not configured`.
+- **Every skip is ⚠️ with its reason, never a pass**, and (except "not configured") adds
+  `- [ ] Preview QA ⚠️ skipped — <reason> (<sha7>)` to `SKIPPED.md` and the PR's "Not covered by
+  this PR". The reasons, as printed:
+  - `enabled but no preview URL source`
+  - `URL never ready within <n>s`
+  - `only stale deployments (for <sha7>), none for <sha7>`
+  - `preview deployment for <sha7> failed (<state>)`
+  - `cannot confirm preview is built from <sha7>`
+  - `branch alias label exceeds 63 chars; Vercel truncates it — rely on fromGithubDeployments`
+  - `preview is protected; set VERCEL_AUTOMATION_BYPASS_SECRET`
+  - `preview rejected the bypass secret (<status>)`
+  - `Playwright not installed in target repo`
+  - `Playwright browsers not installed; run npx playwright install chromium`
+  - `run timed out after <n>s`
+  - `no routes to visit`
+  - `preview redirected off-origin (likely protection/SSO)`
+- **New scripts:** `forge-qa.mjs` (the CLI: `config`, `resolve`, `routes`, `run`, `refute`,
+  `verify-head`, `open-items`, `table`) and its modules `forge-qa-config.mjs`,
+  `forge-qa-resolve.mjs`, `forge-qa-routes.mjs`, `forge-qa-run.mjs`, `forge-qa-collect.mjs`,
+  `forge-qa-findings.mjs`, `forge-qa-head.mjs` and `forge-qa-evidence.mjs`. All dependency-free.
+- **Docs:** README `## Preview QA` (the config block, the bypass secret, SHA binding and the
+  branch-alias warning, draft-then-ready, every skip reason, refutations, `verify-head`, the
+  Vercel Ignored Build Step tip for commits touching only `docs/pr/**` and `.a5c/**`, committed
+  screenshots); `/forge:help` gains a short Preview QA section.
+- **Tests:** `node --test` runs 890 tests (605 in 0.7.0): 883 pass, 7 skipped, 0 fail on
+  Windows. The 7 skips are the two Playwright integration files. New: `forge-qa-resolve`,
+  `forge-qa-run`, `forge-qa-table`, `forge-qa-integration`, `forge-qa-integration-lna`,
+  `forge-evidence-qa`, `forge-summary-qa`, `forge-auto-qa`, `build-qa`, `version-docs-qa` and
+  their `-review` follow-ups.
+- **Open items:**
+  - Agent-driven interactive flows (clicking through forms, signing in) are out of scope for
+    0.8.0: QA loads each route and records what the page does on its own.
+  - The frozen `tests/forge-qa-integration.test.mjs` fails with a real Playwright under Chromium
+    Local Network Access: a fulfilled preview document is in the public address space, so the
+    third-party requests to the second loopback origin are blocked in the browser. Production
+    previews are not affected. `tests/forge-qa-integration-lna.test.mjs` runs the same checks
+    with Local Network Access checks off for the test browser and passes 3/3 live with
+    Playwright 1.58.2.
+  - Both integration files skip in Forge (Playwright is not a dependency), and there is no CI
+    (no `.github/workflows/`), so nothing runs them automatically.
+
 ## 0.7.0
 
 - **New: `ui-reviewer`, an eighth bundled Claude reviewer.** A static code reviewer for UI
