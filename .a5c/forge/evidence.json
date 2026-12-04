@@ -143,5 +143,17 @@
     ],
     "expectExit": 0,
     "expectStdout": "fail 0$"
+  },
+  "R6": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R6: ",
+      "tests/product-challenge.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "fail 0$"
   }
 }
