@@ -230,9 +230,12 @@ completion proof, applying the arc at every phase:
   3. `node scripts/forge-qa.mjs routes --base <base> --out <temp file outside the repo>`, then
      `node scripts/forge-qa.mjs run --url <url> --routes-file <that file> --sha <resolve's sha>`
      (run requires `--sha`).
-  4. Verify every QA finding with skeptics like reviewer findings (LOW included, at least one vote).
-     A majority "not real" is recorded with `forge-qa.mjs refute` only from the Verify step
-     (`--phase verify --evidence <file:line | URL | screenshot> --votes <k>/<n>`). Resolve the real
+  4. Verify QA findings with skeptics like reviewer findings: the top 8 by severity, LOW included,
+     at least one vote each. Findings beyond the top 8 count as failing, unverified, and still go
+     to Resolve. A majority "not real" with evidence (file:line | URL | screenshot) is recorded
+     with `forge-qa.mjs refute` only from the Verify step: write `{id, reason, evidence, votes}`
+     to a JSON file under `.a5c/` with the file-write tool, then run `--phase verify --input <file>`
+     (reason and evidence never go on a command line; refute deletes the file). Resolve the real
      ones (route, viewport and screenshot cited; never edit tests), commit and push. QA then gets
      at most one re-run (resolve → run → Verify), and there is no second Resolve.
   5. Commit only the QA artifacts (`docs/pr/<slug>/qa/*.png`, `.a5c/forge/qa.result.json`), push,
@@ -242,7 +245,8 @@ completion proof, applying the arc at every phase:
   7. At the final sign-off breakpoint show the evidence table and `forge-qa.mjs table` together.
   8. After the sign-off, run `gh pr ready` only with a green gate, verify-head ok and no failing
      QA row; otherwise leave the draft PR with a comment giving the reason. A QA skip does not
-     block ready on its own.
+     block ready on its own, but a re-run that skips after a failing pass or a not-ok
+     verify-head never clears that failure: the PR stays draft.
 <!-- forge-qa:end -->
 - **Commit per step, push the named branch only, open the do-NOT-merge PR.** Build the body from
   `.a5c/forge/pr-body.md`: the repo's own `.github/PULL_REQUEST_TEMPLATE.md` with the Evidence

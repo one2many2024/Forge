@@ -409,7 +409,9 @@ from the plugin (ship):
   map to no visited route are listed as not covered by preview QA.
 - **`forge-qa-findings.mjs`**, **`forge-qa-head.mjs`** — the `qa.result.json` contract (finding
   signatures, third-party rules, refutation carry-over by signature), `forge-qa.mjs refute`
-  (Verify phase only, with `--evidence` and a majority `--votes k/n`) and `forge-qa.mjs
+  (Verify phase only, with `--evidence` and a majority `--votes k/n`; the arc passes reason and
+  evidence in a JSON file via `--input <file>` — under the OS tmpdir or the repo's `.a5c/`,
+  deleted once read — so skeptic text never reaches a shell) and `forge-qa.mjs
   verify-head --tested <sha>` (the tested SHA is an ancestor of HEAD and the diff since touches
   only QA's own artifacts).
 - **`forge-qa-evidence.mjs`** — Preview QA as the PR sees it: grades the `qa` evidence proof
@@ -419,7 +421,9 @@ from the plugin (ship):
   `docs/pr/<branch-slug>/qa/*.png`; the repo's `verify:acceptance` never replaces it), adds the
   skip / open / not-covered lines and the "Refuted QA findings" list to the PR body (only with
   `qa.enabled`), renders `forge-summary.mjs`'s `QA:` line, and backs `forge-qa.mjs open-items`,
-  which adds a skipped run (only a skip) to `SKIPPED.md` → `## Open items`, idempotently.
+  which adds a skipped run (only a skip) to `SKIPPED.md` → `## Open items`, idempotently, and
+  `forge-qa.mjs table`, the Markdown QA table (route, viewport, status, failing findings,
+  screenshot) shown with the evidence table at the build sign-off.
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /

@@ -237,3 +237,38 @@ export function cmdOpenItems({ skipped, branch }, io) {
   if (failed) return io.emit({ added: [], warnings: [`could not write ${rel}: ${failed}`] })
   return io.emit({ added: [line] })
 }
+
+// ── table: the build sign-off's Markdown QA table ────────────────────────────
+// qaTable({ enabled, result, branch }) → Markdown text, never JSON: one row per route × viewport
+// (status via rowStatus, "pass · n refuted" never a plain pass; failing findings mdInline-escaped,
+// with `|` escaped too because GFM splits a cell on it even inside a code span), or ONE line for
+// not configured / skipped / unreadable / no rows. Refutations are re-validated like grading.
+const cell = (s) => mdInline(s, 300).replace(/\|/g, '\\|')
+export function qaTable({ enabled, result, branch }) {
+  if (!enabled) return 'Preview QA: not configured (qa.enabled is not true in .a5c/forge.json)'
+  if (result === null || result === undefined) return `Preview QA: ⚠️ skipped — ${MISSING}`
+  if (!isObj(result)) return `Preview QA: ⚠️ skipped — ${UNREADABLE}`
+  if (branch && result.branch !== branch) return `Preview QA: ⚠️ skipped — qa.result.json is from branch ${cell(result.branch)}`
+  if (result.status !== 'ran') return `Preview QA: ⚠️ skipped — ${oneLine(result.reason) || 'no reason recorded'}`
+  if (!Array.isArray(result.rows) || !rowsWellFormed(result.rows)) return `Preview QA: ⚠️ skipped — ${UNREADABLE}`
+  if (!result.rows.length) return `Preview QA: ⚠️ open — ${NO_ROWS}`
+  const strict = strictOf(result)
+  const rows = withCheckedRefutations(result.rows, prSlug(branch || result.branch))
+  const lines = rows.map((row) => {
+    const { status, refuted } = rowStatus(row, strict)
+    const label = status === 'fail' ? '❌ fail' : refuted ? `✅ pass · ${refuted} refuted` : '✅ pass'
+    const failing = row.findings.filter((f) => isFindingFailing(f, strict)).map((f) => cell(`${f.type}: ${f.message}`))
+    const shot = typeof row.screenshot === 'string' && row.screenshot ? cell(row.screenshot) : '—'
+    return `| ${cell(row.route)} | ${cell(row.viewport)} | ${label} | ${failing.join('; ') || '—'} | ${shot} |`
+  })
+  return ['| Route | Viewport | Status | Failing findings | Screenshot |', '| --- | --- | --- | --- | --- |', ...lines].join('\n')
+}
+
+// table CLI: always exits 0; prints Markdown (not JSON) through io.print.
+export function cmdTable({ branch }, cfg, io) {
+  const text = io.readText(RESULT_FILE)
+  let result = null
+  if (text !== null) { try { result = JSON.parse(text.replace(/^﻿/, '')) } catch { result = 'unreadable' } }
+  io.print(qaTable({ enabled: cfg.enabled === true, result, branch }))
+  return 0
+}

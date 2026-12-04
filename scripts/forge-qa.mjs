@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// forge-qa.mjs — Preview QA's CLI: config, resolve, routes, run, refute and verify-head.
+// forge-qa.mjs — Preview QA's CLI: config, resolve, routes, run, refute, verify-head, open-items, table.
 //
 // Preview QA checks the PR's deployed preview in a real browser, after the branch is pushed.
 // This file holds the deterministic parts the arc's agents only forward: it reads the `qa`
@@ -12,10 +12,19 @@
 //   node scripts/forge-qa.mjs run         --url <url> --routes-file <file> [--sha <sha>] [--source <s>] [--branch <b>]
 //   node scripts/forge-qa.mjs refute      --phase verify --id <findingId> --reason <text>
 //                                         --evidence <file:line | URL | screenshot path> --votes <k>/<n>
+//   node scripts/forge-qa.mjs refute      --phase verify --input <file.json> [--id <id>] [--votes <k>/<n>]
 //   node scripts/forge-qa.mjs verify-head --tested <sha> [--branch <b>]
 //   node scripts/forge-qa.mjs open-items  [--skipped SKIPPED.md]
+//   node scripts/forge-qa.mjs table       [--branch <b>]
 //
-// Each prints ONE JSON line on stdout. config, resolve, routes, run and open-items always exit 0: they
+// refute --input reads { id, reason, evidence, votes } from a JSON file, so text a skeptic wrote
+// from page content never passes through a shell (the agent writes the file with its file-write
+// tool). The file must be under the OS tmpdir or the repo's .a5c/ (the arc uses
+// .a5c/forge/qa.refute.<id>.json) and is deleted once read, so it is never committed. --id /
+// --votes on argv are optional and must then equal the file's. The flag form stays for back-compat.
+//
+// Each prints ONE JSON line on stdout, except table (Markdown for the build sign-off, always exit 0).
+// config, resolve, routes, run and open-items always exit 0: they
 // report, they never block. refute exits 0 recorded / 2 rejected; verify-head exits 0 ok /
 // 1 not ok / 2 bad args; an unknown subcommand exits 2.
 //   config  → { enabled, qa: <normalised config>, warnings: [str] }
@@ -50,12 +59,13 @@
 
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { makeScrubber, readQaConfig, scrubDeep } from './forge-qa-config.mjs'
 import { RESOLVE_FILE, RESULT_FILE, skippedResult } from './forge-qa-findings.mjs'
-import { cmdOpenItems } from './forge-qa-evidence.mjs'
+import { cmdOpenItems, cmdTable } from './forge-qa-evidence.mjs'
 import { cmdRefute, cmdVerifyHead } from './forge-qa-head.mjs'
 import { resolvePreview, skip } from './forge-qa-resolve.mjs'
 import { cmdRoutes } from './forge-qa-routes.mjs'
@@ -71,7 +81,7 @@ export {
   parseVotes, validateEvidenceRef, applyRefutation, carryRefutations,
 } from './forge-qa-findings.mjs'
 export { qaAllowlist, isAllowlisted, verifyHead } from './forge-qa-head.mjs'
-export { loadQa, gradeQaProof, qaPrItems, refutedQaLines, qaSummaryLine, addOpenItem } from './forge-qa-evidence.mjs'
+export { loadQa, gradeQaProof, qaPrItems, refutedQaLines, qaSummaryLine, addOpenItem, qaTable } from './forge-qa-evidence.mjs'
 export { pageFileToRoute, deriveRoutes, parseNameStatus } from './forge-qa-routes.mjs'
 export { VIEWPORTS, sameOrigin, makeBypassHandler, contextOptions, runQa } from './forge-qa-run.mjs'
 
@@ -142,7 +152,34 @@ async function cmdResolve(flags, cfg, io) {
   return io.emit(result)
 }
 
-const USAGE = 'usage: node scripts/forge-qa.mjs <config|resolve|routes|run|refute|verify-head|open-items> [--cwd <dir>] [flags]'
+const USAGE = 'usage: node scripts/forge-qa.mjs <config|resolve|routes|run|refute|verify-head|open-items|table> [--cwd <dir>] [flags]'
+
+// refute's arguments: the flags, or { id, reason, evidence, votes } from --input <file.json>.
+// → { args } | { problem }. The file must resolve (symlinks followed) under the OS tmpdir or
+// <cwd>/.a5c/, be at most 64 KiB, and is removed once read. argv --id / --votes must match it.
+const MAX_INPUT_BYTES = 64 * 1024
+function refuteArgs(flags, cwd, tmpdir) {
+  const pick = (k) => strFlag(flags[k])
+  const file = pick('input')
+  if (!file) return { args: { phase: pick('phase'), id: pick('id'), reason: pick('reason'), evidence: pick('evidence'), votes: pick('votes') } }
+  let real
+  try { real = realpathSync(path.resolve(cwd, file)) } catch { return { problem: `--input ${file} does not exist` } }
+  const roots = [tmpdir, path.join(cwd, '.a5c')].map((r) => { try { return realpathSync(r) } catch { return null } }).filter(Boolean)
+  if (!roots.some((r) => insideDir(r, path.relative(r, real)))) return { problem: "--input must be under the OS tmpdir or the repo's .a5c/" }
+  let data
+  try {
+    if (statSync(real).size > MAX_INPUT_BYTES) return { problem: '--input is larger than 64 KiB' }
+    data = JSON.parse(readFileSync(real, 'utf8').replace(/^﻿/, ''))
+  } catch { data = null } finally { try { rmSync(real, { force: true }) } catch { /* best effort: it is a one-shot input */ } }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { problem: '--input is not a JSON object' }
+  const fields = ['id', 'reason', 'evidence', 'votes']
+  if (fields.some((k) => data[k] !== undefined && typeof data[k] !== 'string')) return { problem: '--input id, reason, evidence and votes must be strings' }
+  for (const k of ['id', 'votes']) {
+    if (pick(k) && data[k] && pick(k) !== data[k]) return { problem: `--${k} on the command line does not match --input` }
+  }
+  const val = (k) => (typeof data[k] === 'string' && data[k] ? data[k] : null)
+  return { args: { phase: pick('phase'), id: pick('id') ?? val('id'), reason: val('reason'), evidence: val('evidence'), votes: pick('votes') ?? val('votes') } }
+}
 
 // writeJson → null on success, else the error code. On failure the stale file is removed, so a
 // previous "ran" result can never stand in for this run.
@@ -185,6 +222,8 @@ export async function main(argv, deps = {}) {
     sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
     emit: (obj) => { out(`${JSON.stringify(scrubDeep(obj, scrub))}
 `); return 0 },
+    print: (text) => { out(`${scrub(text)}
+`); return 0 },
     writeJson: makeJsonWriter(cwd, scrub, { mkdirSync, writeFileSync, rmSync, ...deps.fs }, err),
     readJson: (rel) => { try { return JSON.parse(readFileSync(path.resolve(cwd, rel), 'utf8')) } catch { return null } },
     readText: (rel) => { try { return readFileSync(path.resolve(cwd, rel), 'utf8') } catch { return null } },
@@ -207,11 +246,13 @@ export async function main(argv, deps = {}) {
     if (cmd === 'routes') return await cmdRoutes({ base: strFlag(flags.base), out: strFlag(flags.out) }, cfg, io)
     if (cmd === 'run') return await runCommand(flags, cfg, io, deps, branchOf)
     if (cmd === 'refute') {
-      const pick = (k) => strFlag(flags[k])
-      return cmdRefute({ phase: pick('phase'), id: pick('id'), reason: pick('reason'), evidence: pick('evidence'), votes: pick('votes') }, io)
+      const r = refuteArgs(flags, cwd, deps.tmpdir ?? os.tmpdir())
+      if (r.problem) { io.emit({ ok: false, reason: r.problem }); return 2 }
+      return cmdRefute(r.args, io)
     }
     if (cmd === 'verify-head') return await cmdVerifyHead({ tested: strFlag(flags.tested), branch: branchOf() }, io)
     if (cmd === 'open-items') return cmdOpenItems({ skipped: strFlag(flags.skipped), branch: branchOf() }, io)
+    if (cmd === 'table') return cmdTable({ branch: branchOf() }, cfg, io)
   } catch (e) {
     err(scrub(`forge-qa: ${cmd} failed: ${e?.stack ?? e}
 `))
@@ -231,6 +272,7 @@ function failed(cmd, e, { io, cfg, flags }) {
   if (cmd === 'verify-head') { io.emit({ ok: false, reason, offending: [] }); return 1 }
   if (cmd === 'routes') return io.emit({ routes: cfg.qa.routes, open: [], notCovered: [], warnings: [reason] })
   if (cmd === 'open-items') return io.emit({ added: [], warnings: [reason] })
+  if (cmd === 'table') return io.print(`Preview QA: ⚠️ skipped — ${reason}`)
   if (cmd === 'run') return emitRunSkip(io, cfg, { branch: strFlag(flags.branch), sha: strFlag(flags.sha), reason })
   return emitSkip(io, cfg, { branch: strFlag(flags.branch), result: skip(strFlag(flags.sha), reason) })
 }
