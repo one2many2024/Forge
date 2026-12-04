@@ -118,5 +118,57 @@
     ],
     "expectExit": 0,
     "expectStdout": "^ℹ fail 0$"
+  },
+  "R1": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R1: ",
+      "tests/forge-auto-qa.test.mjs",
+      "tests/build-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R2": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R2: ",
+      "tests/forge-auto-qa.test.mjs",
+      "tests/build-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R3": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R3: ",
+      "tests/forge-auto-qa.test.mjs",
+      "tests/build-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
+  },
+  "R7": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R7: ",
+      "tests/forge-auto-qa.test.mjs",
+      "tests/build-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^ℹ fail 0$"
   }
 }
