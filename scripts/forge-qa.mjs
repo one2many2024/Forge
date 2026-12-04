@@ -1,16 +1,22 @@
 #!/usr/bin/env node
-// forge-qa.mjs — Preview QA's CLI: the `config` and `resolve` subcommands.
+// forge-qa.mjs — Preview QA's CLI: config, resolve, routes, run, refute and verify-head.
 //
 // Preview QA checks the PR's deployed preview in a real browser, after the branch is pushed.
 // This file holds the deterministic parts the arc's agents only forward: it reads the `qa`
 // block of .a5c/forge.json, and resolves WHICH preview to test, bound to the PR head SHA.
 //
-// Usage:
-//   node scripts/forge-qa.mjs config  [--cwd <dir>]
-//   node scripts/forge-qa.mjs resolve [--cwd <dir>] [--sha <40hex>] [--branch <b>]
+// Usage (every subcommand also takes --cwd <dir>):
+//   node scripts/forge-qa.mjs config
+//   node scripts/forge-qa.mjs resolve     [--sha <40hex>] [--branch <b>]
+//   node scripts/forge-qa.mjs routes      --base <ref> [--out <file>]
+//   node scripts/forge-qa.mjs run         --url <url> --routes-file <file> [--sha <sha>] [--source <s>] [--branch <b>]
+//   node scripts/forge-qa.mjs refute      --phase verify --id <findingId> --reason <text>
+//                                         --evidence <file:line | URL | screenshot path> --votes <k>/<n>
+//   node scripts/forge-qa.mjs verify-head --tested <sha> [--branch <b>]
 //
-// Both print ONE JSON line on stdout. config and resolve always exit 0; an unknown subcommand
-// exits 2. They report, they never block.
+// Each prints ONE JSON line on stdout. config, resolve, routes and run always exit 0: they
+// report, they never block. refute exits 0 recorded / 2 rejected; verify-head exits 0 ok /
+// 1 not ok / 2 bad args; an unknown subcommand exits 2.
 //   config  → { enabled, qa: <normalised config>, warnings: [str] }
 //   resolve → { url, sha, source: "deployment" | "template+probe", origin, deploymentId? }
 //             or { skipped: true, sha, reason, detail? }. Every skip of an ENABLED config, the
@@ -31,28 +37,39 @@
 // it. The probe sends it only to the template's own origin, with redirects not followed, and
 // every string this script prints or writes goes through the scrubber first.
 //
-// Modules: forge-qa-config.mjs (config, slugs, template, scrubber) and forge-qa-resolve.mjs
-// (deployments, probe, resolvePreview). This file re-exports their public surface, so callers
-// and tests import everything from forge-qa.mjs.
+// Modules: forge-qa-config.mjs (config, slugs, template, scrubber), forge-qa-resolve.mjs
+// (deployments, probe, resolvePreview), forge-qa-routes.mjs (route derivation), forge-qa-run.mjs
+// + forge-qa-collect.mjs (the Playwright run and the origin-scoped bypass), forge-qa-findings.mjs
+// (result contract, signatures, refutations) and forge-qa-head.mjs (refute, verify-head). This
+// file re-exports their public surface, so callers and tests import everything from forge-qa.mjs.
 //
 // Dependency-free. Importing this file never runs main (isEntryPoint), so tests import the
 // pure functions and pass fake gh/fetch/clock/sleep.
 
 
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { makeScrubber, readQaConfig, scrubDeep } from './forge-qa-config.mjs'
+import { RESULT_FILE, skippedResult } from './forge-qa-findings.mjs'
+import { cmdRefute, cmdVerifyHead } from './forge-qa-head.mjs'
 import { resolvePreview, skip } from './forge-qa-resolve.mjs'
+import { cmdRoutes } from './forge-qa-routes.mjs'
+import { cmdRun } from './forge-qa-run.mjs'
 
 export {
   VIEWPORT_NAMES, DEFAULT_DEPLOYMENT_CREATORS, readQaConfig, vercelBranchSlug, prSlug, routeSlug, expandTemplate,
   makeScrubber, scrubDeep,
 } from './forge-qa-config.mjs'
 export { environmentMatches, usableWebUrl, pickDeployment, probeSha, resolvePreview } from './forge-qa-resolve.mjs'
-
-const RESULT_FILE = path.join('.a5c', 'forge', 'qa.result.json')
+export {
+  RESULT_FILE, normaliseMessage, findingSignature, isFindingFailing, rowStatus, countFindings, skippedResult,
+  parseVotes, validateEvidenceRef, applyRefutation, carryRefutations,
+} from './forge-qa-findings.mjs'
+export { qaAllowlist, isAllowlisted, verifyHead } from './forge-qa-head.mjs'
+export { pageFileToRoute, deriveRoutes, parseNameStatus } from './forge-qa-routes.mjs'
+export { VIEWPORTS, sameOrigin, makeBypassHandler, contextOptions, runQa } from './forge-qa-run.mjs'
 
 function parseFlags(args) {
   const flags = {}
@@ -91,17 +108,6 @@ function realGh(cwd) {
   })
 }
 
-function skippedResult({ branch, sha, reason, qa }) {
-  return {
-    schema: 1, status: 'skipped', reason, configured: true,
-    branch: branch ?? null, testedSha: null, sha: sha ?? null, url: null, origin: null, source: null,
-    generatedAt: new Date().toISOString(), strictThirdParty: qa.strictThirdParty,
-    viewports: qa.viewports, routes: [], open: [], notCovered: [], screenshotsDir: null,
-    rows: [], refutations: [],
-    counts: { rows: 0, findings: 0, failing: 0, refuted: 0, thirdParty: 0, ignored: 0 },
-  }
-}
-
 // A flag given without a value parses as `true`; treat anything but a non-empty string as absent.
 const strFlag = (v) => (typeof v === 'string' && v ? v : null)
 const gitLine = (git, args) => { const r = git(args); return r.code === 0 ? r.stdout.trim() || null : null }
@@ -125,13 +131,13 @@ async function cmdResolve(flags, cfg, io) {
   return result.skipped ? emitSkip(io, cfg, { branch, result }) : io.emit(result)
 }
 
-const USAGE = 'usage: node scripts/forge-qa.mjs <config|resolve> [--cwd <dir>] [--sha <40hex>] [--branch <b>]'
+const USAGE = 'usage: node scripts/forge-qa.mjs <config|resolve|routes|run|refute|verify-head> [--cwd <dir>] [flags]'
 
 // writeJson → null on success, else the error code. On failure the stale file is removed, so a
 // previous "ran" result can never stand in for this run.
 function makeJsonWriter(cwd, scrub, fs, err) {
   return (rel, obj) => {
-    const file = path.join(cwd, rel)
+    const file = path.resolve(cwd, rel)
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, `${JSON.stringify(scrubDeep(obj, scrub), null, 2)}
@@ -167,21 +173,56 @@ export async function main(argv, deps = {}) {
     emit: (obj) => { out(`${JSON.stringify(scrubDeep(obj, scrub))}
 `); return 0 },
     writeJson: makeJsonWriter(cwd, scrub, { mkdirSync, writeFileSync, rmSync, ...deps.fs }, err),
+    readJson: (rel) => { try { return JSON.parse(readFileSync(path.resolve(cwd, rel), 'utf8')) } catch { return null } },
+    exists: (rel) => existsSync(path.resolve(cwd, rel)),
+    err: (s) => err(scrub(s)),
+    cwd,
   }
   const cfg = readQaConfig(readForgeJson(cwd))
+  const branchOf = () => strFlag(flags.branch) ?? gitLine(io.git, ['rev-parse', '--abbrev-ref', 'HEAD'])
   try {
     if (cmd === 'config') return io.emit(cfg)
     if (cmd === 'resolve') return await cmdResolve(flags, cfg, io)
+    if (cmd === 'routes') return await cmdRoutes({ base: strFlag(flags.base), out: strFlag(flags.out) }, cfg, io)
+    if (cmd === 'run') return await runCommand(flags, cfg, io, deps, branchOf)
+    if (cmd === 'refute') {
+      const pick = (k) => strFlag(flags[k])
+      return cmdRefute({ phase: pick('phase'), id: pick('id'), reason: pick('reason'), evidence: pick('evidence'), votes: pick('votes') }, io)
+    }
+    if (cmd === 'verify-head') return await cmdVerifyHead({ tested: strFlag(flags.tested), branch: branchOf() }, io)
   } catch (e) {
-    // config/resolve report and never block: an unexpected error is a skip with its reason,
-    // and (when enabled) it overwrites any stale qa.result.json like every other skip.
     err(scrub(`forge-qa: ${cmd} failed: ${e?.stack ?? e}
 `))
-    return emitSkip(io, cfg, { branch: strFlag(flags.branch), result: skip(strFlag(flags.sha), `forge-qa ${cmd} failed: ${e?.message ?? e}`) })
+    return failed(cmd, e, { io, cfg, flags })
   }
   err(`${USAGE}
 `)
   return 2
+}
+
+// An unexpected error: config/resolve/run/routes report and never block, so it is a skip with
+// its reason (resolve and run overwrite any stale qa.result.json like every other skip); refute
+// is rejected (2) and verify-head is not ok (1).
+function failed(cmd, e, { io, cfg, flags }) {
+  const reason = `forge-qa ${cmd} failed: ${e?.message ?? e}`
+  if (cmd === 'refute') { io.emit({ ok: false, reason }); return 2 }
+  if (cmd === 'verify-head') { io.emit({ ok: false, reason, offending: [] }); return 1 }
+  if (cmd === 'routes') return io.emit({ routes: cfg.qa.routes, open: [], notCovered: [], warnings: [reason] })
+  if (cmd === 'run') {
+    const sha = strFlag(flags.sha)
+    const write = cfg.enabled ? io.writeJson(RESULT_FILE, skippedResult({ branch: strFlag(flags.branch), sha, reason, qa: cfg.qa })) : null
+    return io.emit({ status: 'skipped', reason: write ? `${reason}; result file not written: ${write}` : reason, testedSha: null, rows: 0, findings: [] })
+  }
+  return emitSkip(io, cfg, { branch: strFlag(flags.branch), result: skip(strFlag(flags.sha), reason) })
+}
+
+async function runCommand(flags, cfg, io, deps, branchOf) {
+  const opts = {
+    url: strFlag(flags.url), routesFile: strFlag(flags['routes-file']), source: strFlag(flags.source),
+    sha: strFlag(flags.sha) ?? gitLine(io.git, ['rev-parse', 'HEAD']), branch: branchOf(),
+  }
+  const log = (s) => io.err(`${s}\n`)
+  return cmdRun(opts, cfg, io, { resolveModule: deps.resolveModule, now: io.now, scrub: makeScrubber(io.secret), log })
 }
 
 function isEntryPoint() {

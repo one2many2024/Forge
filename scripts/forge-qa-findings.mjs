@@ -1,0 +1,136 @@
+// forge-qa-findings.mjs — Preview QA's result contract: the qa.result.json shape, finding
+// signatures, which findings fail a row, and refutations (apply one, carry them over a re-run).
+//
+// Imported by forge-qa.mjs (the CLI, which re-exports the public surface), forge-qa-run.mjs and
+// forge-qa-head.mjs. Dependency-free, no I/O, nothing runs on import. Every function that takes
+// a result returns a NEW one; inputs are never mutated.
+
+import { isObj } from './forge-qa-config.mjs'
+
+export const RESULT_FILE = '.a5c/forge/qa.result.json'
+
+const MAX_SIGNATURE_MESSAGE = 300
+const URL_QUERY_RE = /(https?:\/\/[^\s?#]+)[?#][^\s]*/g
+
+// The message part of a signature: whitespace collapsed, query strings stripped from URLs,
+// cut to 300 characters. A re-run that only changes a cache-busting query keeps its signature.
+export function normaliseMessage(message) {
+  return String(message ?? '').replace(URL_QUERY_RE, '$1').replace(/\s+/g, ' ').trim().slice(0, MAX_SIGNATURE_MESSAGE)
+}
+
+// findingSignature(f) → "type|origin|message". The identity a refutation is carried over by.
+export function findingSignature(f) {
+  return `${f?.type ?? ''}|${f?.origin ?? ''}|${normaliseMessage(f?.message)}`
+}
+
+// A finding fails its row unless refuted, and a third-party one only in strict mode.
+export function isFindingFailing(f, strict) {
+  return !f?.refuted && (!f?.thirdParty || strict === true)
+}
+
+// rowStatus(row, strict) → { status: 'fail' | 'pass', failing, refuted }. A pass with refuted > 0
+// is rendered "pass · n refuted", never a plain pass (that is the renderer's job).
+export function rowStatus(row, strict) {
+  const findings = Array.isArray(row?.findings) ? row.findings : []
+  const failing = findings.filter((f) => isFindingFailing(f, strict)).length
+  const refuted = findings.filter((f) => f?.refuted && (!f.thirdParty || strict === true)).length
+  return { status: failing ? 'fail' : 'pass', failing, refuted }
+}
+
+export function countFindings(rows, strict, ignored = 0) {
+  const all = rows.flatMap((r) => (Array.isArray(r.findings) ? r.findings : []))
+  return {
+    rows: rows.length,
+    findings: all.length,
+    failing: all.filter((f) => isFindingFailing(f, strict)).length,
+    refuted: all.filter((f) => f.refuted).length,
+    thirdParty: all.filter((f) => f.thirdParty).length,
+    ignored,
+  }
+}
+
+// The skipped contract (X2): status skipped, a reason, ZERO rows, so evidence never reads a
+// skip as a pass. The attempted sha is kept under `sha`; testedSha stays null.
+export function skippedResult({ branch, sha, reason, qa }) {
+  return {
+    schema: 1, status: 'skipped', reason, configured: true,
+    branch: branch ?? null, testedSha: null, sha: sha ?? null, url: null, origin: null, source: null,
+    generatedAt: new Date().toISOString(), strictThirdParty: qa.strictThirdParty,
+    viewports: qa.viewports, routes: [], open: [], notCovered: [], screenshotsDir: null,
+    rows: [], refutations: [],
+    counts: countFindings([], qa.strictThirdParty),
+  }
+}
+
+// ── refutations ──────────────────────────────────────────────────────────────
+// parseVotes("k/n") → { k, n } | null. A refutation needs a strict majority of the skeptics.
+export function parseVotes(s) {
+  const m = typeof s === 'string' ? s.trim().match(/^(\d{1,3})\/(\d{1,3})$/) : null
+  if (!m) return null
+  const k = Number(m[1])
+  const n = Number(m[2])
+  return n >= 1 && k <= n ? { k, n } : null
+}
+
+export const isMajority = (v) => v !== null && v.k * 2 > v.n
+
+// validateEvidenceRef(ref, { exists, slug }) → bool. Evidence is one of:
+//   an http(s) URL; `<repo-relative file>:<line>` for a file that exists; or a screenshot
+//   `docs/pr/<slug>/qa/<name>.png` that exists. `exists(rel)` is injected (repo-relative).
+export function validateEvidenceRef(ref, { exists, slug }) {
+  if (typeof ref !== 'string' || !ref.trim()) return false
+  const s = ref.trim()
+  if (/^https?:\/\//i.test(s)) {
+    try { return Boolean(new URL(s).hostname) } catch { return false }
+  }
+  const isRepoRelative = (p) => !p.startsWith('/') && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes('..')
+  const shot = new RegExp(`^docs/pr/${escapeRe(slug)}/qa/[^/]+\\.png$`)
+  if (shot.test(s)) return exists(s)
+  const m = s.match(/^(.+):(\d+)$/)
+  if (!m || Number(m[2]) < 1 || !isRepoRelative(m[1])) return false
+  return exists(m[1])
+}
+
+export function escapeRe(s) {
+  return String(s ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+const mapFindings = (result, fn) => ({
+  ...result,
+  rows: (result.rows ?? []).map((row) => ({ ...row, findings: (row.findings ?? []).map(fn) })),
+})
+
+const mergeRefutations = (list, entry) => [...list.filter((r) => r.signature !== entry.signature), entry]
+
+const withCounts = (result) => ({
+  ...result,
+  counts: countFindings(result.rows ?? [], result.strictThirdParty === true, result.counts?.ignored ?? 0),
+})
+
+// applyRefutation(result, { id, reason, evidence, votes }) → a new result with the finding
+// marked refuted and the refutation recorded by signature, or null when no finding has that id.
+export function applyRefutation(result, { id, reason, evidence, votes }) {
+  const target = (result.rows ?? []).flatMap((r) => r.findings ?? []).find((f) => f.id === id)
+  if (!target) return null
+  const signature = target.signature ?? findingSignature(target)
+  const refuted = { reason, evidence, votes }
+  const next = mapFindings(result, (f) => (f.id === id ? { ...f, refuted } : f))
+  const prior = Array.isArray(result.refutations) ? result.refutations : []
+  return withCounts({ ...next, refutations: mergeRefutations(prior, { signature, ...refuted }) })
+}
+
+// carryRefutations(newResult, prevRefutations) → a new result where every finding whose
+// signature was refuted before comes back refuted, and the refutations are kept.
+export function carryRefutations(newResult, prevRefutations) {
+  const prev = (Array.isArray(prevRefutations) ? prevRefutations : []).filter((r) => isObj(r) && typeof r.signature === 'string')
+  const bySig = new Map(prev.map((r) => [r.signature, r]))
+  const next = mapFindings(newResult, (f) => {
+    const r = f.refuted ? null : bySig.get(f.signature ?? findingSignature(f))
+    return r ? { ...f, refuted: { reason: r.reason, evidence: r.evidence, votes: r.votes } } : f
+  })
+  const own = Array.isArray(newResult.refutations) ? newResult.refutations : []
+  const refutations = prev.reduce((acc, r) => mergeRefutations(acc, {
+    signature: r.signature, reason: r.reason, evidence: r.evidence, votes: r.votes,
+  }), own)
+  return withCounts({ ...next, refutations })
+}

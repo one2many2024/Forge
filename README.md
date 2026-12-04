@@ -385,7 +385,22 @@ from the plugin (ship):
   all output. config and resolve always exit 0; an unknown subcommand exits 2.
 - **`forge-qa-config.mjs`**, **`forge-qa-resolve.mjs`** — `forge-qa.mjs`'s modules: the `qa`
   config reader, slugs, template and secret scrubber; and the GitHub-deployment / `shaProbe`
-  preview resolution. `forge-qa.mjs` is the CLI and re-exports both.
+  preview resolution. `forge-qa.mjs` is the CLI and re-exports every module's public surface.
+- **`forge-qa-run.mjs`**, **`forge-qa-collect.mjs`** — `forge-qa.mjs run`: visits each route ×
+  viewport of the preview with Playwright resolved from the target repo (library API only; its
+  `playwright.config` and test runner are never loaded), records console/page errors, failed
+  requests, horizontal overflow and `dir="rtl"` contradictions with one full-page screenshot
+  under `docs/pr/<branch-slug>/qa/`, and writes `.a5c/forge/qa.result.json`. Always exits 0. The
+  bypass header is added only in a `context.route` handler, only for the exact preview origin,
+  with redirects returned to the browser (`maxRedirects: 0`); tracing, video and HAR stay off.
+- **`forge-qa-routes.mjs`** — `forge-qa.mjs routes`: config routes plus routes derived from
+  changed `app/**/page.*` files; dynamic segments become open items, and changed UI files that
+  map to no visited route are listed as not covered by preview QA.
+- **`forge-qa-findings.mjs`**, **`forge-qa-head.mjs`** — the `qa.result.json` contract (finding
+  signatures, third-party rules, refutation carry-over by signature), `forge-qa.mjs refute`
+  (Verify phase only, with `--evidence` and a majority `--votes k/n`) and `forge-qa.mjs
+  verify-head --tested <sha>` (the tested SHA is an ancestor of HEAD and the diff since touches
+  only QA's own artifacts).
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /
