@@ -346,3 +346,42 @@ test('jest, vitest and playwright are invoked through their own bin with the rig
   pj({ jest: '*' }); fs.rmSync(path.join(dir, 'node_modules/jest'), { recursive: true })
   assert.match(report(dir, { R1: { type: 'test', file: 'unit.test.js', name: 'x' } }).row('R1').note, /jest is not installed/)
 })
+
+// R13: on a repo's second Forge PR, main already holds a requirements.json from the previous PR,
+// and this branch only MODIFIES it at its own freeze. Drift is measured from that branch freeze.
+// @mutation-verified
+//   test: "R13: drift is measured from this branch's freeze, not the first-ever commit of requirements.json"
+//   reverted drift()'s baseline to the old `git log --diff-filter=A … | last line` rule and this test
+//   failed (it reported R1 changed, R2 added, R3 added against main's copy); restored, it passed.
+function secondPrRepo(name) {
+  const dir = path.join(tmp, name)
+  const g = initRepo(dir)
+  w(dir, 'package.json', JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }, null, 2))
+  w(dir, '.a5c/forge/requirements.json', JSON.stringify({
+    frozenAt: '2026-10-01T00:00:00.000Z', frozenCommit: null, source: 'task-prompt',
+    requirements: [{ id: 'R1', text: 'the previous PR requirement', origin: 'prompt' }],
+  }, null, 2))
+  g('add', '.'); g('commit', '-qm', 'previous forge PR, merged to main')
+  g('checkout', '-qb', 'feat/second')
+  w(dir, '.a5c/forge/requirements.json', JSON.stringify(REQS, null, 2))
+  g('add', '.'); g('commit', '-qm', 'test: freeze requirements for the second PR')
+  w(dir, 'src/b.js', 'export const b = 2\n')
+  g('add', '.'); g('commit', '-qm', 'feat: unrelated later commit')
+  return { dir, g }
+}
+
+test("R13: drift is measured from this branch's freeze, not the first-ever commit of requirements.json", () => {
+  const { dir } = secondPrRepo('second-pr-clean')
+  const { res, md } = report(dir, {})
+  assert.equal(res.drift, null)
+  assert.doesNotMatch(md, /changed after it was frozen/)
+})
+
+test('R13: a branch commit that edits requirements.json after the branch freeze is still reported', () => {
+  const { dir, g } = secondPrRepo('second-pr-drifted')
+  const edited = { ...REQS, requirements: [...REQS.requirements.slice(0, 1), { ...REQS.requirements[1], text: 'members are denied, mostly' }, REQS.requirements[2]] }
+  w(dir, '.a5c/forge/requirements.json', JSON.stringify(edited, null, 2))
+  g('add', '.'); g('commit', '-qm', 'chore: quietly edit the frozen requirements')
+  const { res } = report(dir, {})
+  assert.match(res.drift, /changed after it was frozen \(first committed in [0-9a-f]{7}\): R2 changed\./)
+})

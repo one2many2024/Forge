@@ -83,11 +83,24 @@ after(() => {
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
+// Windows: the runner reaches codex.cmd through cmd.exe (spawn with shell: true), which needs
+// SystemRoot/ComSpec/PATHEXT, and calls git, which is not in /usr/bin there. These are passed
+// through and git's and System32's directories go at the END of PATH, so the codex stub (first)
+// still wins over any real codex. Empty on every other platform, so Linux runs are unchanged.
+const WIN_ENV = {}
+let WIN_PATH_TAIL = ''
+if (process.platform === 'win32') {
+  for (const k of ['SystemRoot', 'ComSpec', 'PATHEXT', 'windir']) if (process.env[k]) WIN_ENV[k] = process.env[k]
+  const gitExe = execFileSync('where', ['git'], { encoding: 'utf-8' }).split(/\r?\n/).find(Boolean)
+  const sys32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
+  WIN_PATH_TAIL = path.delimiter + path.dirname(gitExe.trim()) + path.delimiter + sys32
+}
+
 /** Run the script. opts.cli: include the stub on PATH. Returns {env (parsed stdout), log}. */
 function runScript(args, { cli = true, env = {}, cwd = repo } = {}) {
   const logFile = path.join(tmp, `log-${Math.random().toString(36).slice(2)}.jsonl`)
-  const PATH = (cli ? stubDir + path.delimiter : '') + path.dirname(process.execPath) + path.delimiter + '/usr/bin' + path.delimiter + '/bin'
-  const childEnv = { PATH, HOME: tmp, STUB_LOG: logFile, FORGE_OPENAI_BASE_URL: baseUrl, ...env }
+  const PATH = (cli ? stubDir + path.delimiter : '') + path.dirname(process.execPath) + path.delimiter + '/usr/bin' + path.delimiter + '/bin' + WIN_PATH_TAIL
+  const childEnv = { PATH, HOME: tmp, STUB_LOG: logFile, FORGE_OPENAI_BASE_URL: baseUrl, ...WIN_ENV, ...env }
   return new Promise((resolve) => {
     const c = spawn(process.execPath, [SCRIPT, ...args], { cwd, env: childEnv })
     let out = ''
@@ -337,4 +350,56 @@ test('empty diff → ok with no findings, model not called', async () => {
   assert.deepEqual(r.env.findings, [])
   assert.match(r.env.reason, /empty diff/)
   assert.equal(execArgv(r.log), null)
+})
+
+// ── git failures are not an empty diff ───────────────────────────────────────
+// A review that could not read the repo must say so, not report a clean 'ok'. The API backend
+// is used so backend selection succeeds without the codex stub, and the stub server counts calls.
+//
+// @mutation-verified
+// Restored scripts/forge-codex-review.mjs to its pre-fix version (git() returning '' on any
+// failure, no repo check): both tests failed with status 'ok' (empty diff). Restored the fix:
+// both passed, and the file passed 30/30 on Windows.
+test('review outside a git repository → unavailable, not an empty-diff ok; model not called', async () => {
+  const outside = fs.mkdtempSync(path.join(tmp, 'not-a-repo-'))
+  const calls = apiCalls.length
+  const r = await runScript(review, {
+    cwd: outside,
+    env: { FORGE_CODEX: 'api', OPENAI_API_KEY: KEY, GIT_CEILING_DIRECTORIES: tmp },
+  })
+  assert.equal(r.code, 0)
+  assert.equal(r.env.status, 'unavailable')
+  assert.match(r.env.reason, /not inside a git repository/)
+  assert.deepEqual(r.env.findings, [])
+  assert.equal(apiCalls.length, calls, 'the model must not be called')
+})
+
+test('git that cannot run → unavailable naming git, not an empty-diff ok; model not called', async () => {
+  // An empty directory as the whole PATH: the script is started by absolute path, so node still
+  // runs, but `git` cannot be spawned on any platform.
+  const emptyBin = fs.mkdtempSync(path.join(tmp, 'empty-bin-'))
+  const calls = apiCalls.length
+  const r = await runScript(review, { env: { FORGE_CODEX: 'api', OPENAI_API_KEY: KEY, PATH: emptyBin } })
+  assert.equal(r.code, 0)
+  assert.equal(r.env.status, 'unavailable')
+  assert.match(r.env.reason, /git could not run: /)
+  assert.deepEqual(r.env.findings, [])
+  assert.equal(apiCalls.length, calls, 'the model must not be called')
+})
+
+// @mutation-verified
+// Made resolveBase fall through to `return base` when neither ref resolves (the pre-fix shape):
+// this test failed with status 'ok' (empty diff). Restored the fix: it passed, file 31/31 on
+// Windows.
+test('--base naming a ref that does not exist → unavailable naming the base, not an empty-diff ok; model not called', async () => {
+  // Neither a local nor an origin/ ref of this name exists, so `git diff` fails; that must not
+  // read as a clean review.
+  const calls = apiCalls.length
+  const r = await runScript(['--mode', 'review', '--base', 'does-not-exist'], { env: { FORGE_CODEX: 'api', OPENAI_API_KEY: KEY } })
+  assert.equal(r.code, 0)
+  assert.equal(r.env.status, 'unavailable')
+  assert.match(r.env.reason, /base ref/)
+  assert.match(r.env.reason, /does-not-exist/)
+  assert.deepEqual(r.env.findings, [])
+  assert.equal(apiCalls.length, calls, 'the model must not be called')
 })

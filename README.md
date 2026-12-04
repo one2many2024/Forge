@@ -42,7 +42,16 @@ builds. Use **ship** when it's well-scoped and you want to walk away and review 
   imports so the plan *extends* what's there instead of duplicating it, and flags where the
   task's stated assumptions are wrong.
 - Picks a **process shape** (flat phase-list for well-defined work; a hypotheses tree when the
-  first step is "investigate").
+  first step is "investigate") and classifies the task as `taskKind: feature | fix | refactor |
+  docs | chore`, listing the new user-facing surfaces (route, page, table, agent, command,
+  setting) of a feature.
+- **Product challenge (build only, optional).** For a `taskKind: feature` that adds at least one
+  new user-facing surface, a fresh subagent that did not write the plan asks: is this the right
+  problem, is there a simpler version with the same user value, and what is the riskiest
+  assumption. It returns at most 5 points, shown next to the cross-model plan challenge and
+  before the requirements freeze, so accepted points become plan additions. It never blocks and
+  never auto-approves; otherwise it prints `Product challenge skipped: <reason>`. Turn it off
+  with `FORGE_PRODUCT_CHALLENGE=off`. It is never part of `/forge:ship`.
 - Authors the work with **drift-resistant prompts** (specs read at run time, not paraphrased) and
   tests ordered *before* implementation.
 - **Freezes the requirements** to `.a5c/forge/requirements.json` before any work starts (see
@@ -55,8 +64,10 @@ builds. Use **ship** when it's well-scoped and you want to walk away and review 
 - **Token-conscious parallel pre-commit review battery** — scoped to the changed-file set via
   `scripts/forge-scope.sh`. Always runs `code-reviewer`, `security-reviewer`, `typescript-reviewer`,
   `silent-failure-hunter`, `refactor-cleaner`; adds `performance-optimizer` + `database-reviewer` (DB / RLS / API-security)
-  only when the touched files warrant it, plus the optional **cross-model lens** (`codex-reviewer`)
-  on non-trivial diffs. That makes seven Claude reviewers plus an optional OpenAI second opinion.
+  only when the touched files warrant it, `ui-reviewer` when `TOUCHES_UI=1` on a non-trivial diff
+  (with the `HAS_RTL` / `HAS_I18N` repo signals in its prompt), plus the optional **cross-model
+  lens** (`codex-reviewer`) on non-trivial diffs. That makes eight Claude reviewers plus an
+  optional OpenAI second opinion. Every bundled reviewer is launched as `forge:<name>`.
   Every CRITICAL/HIGH/MEDIUM is resolved; false positives are refuted with evidence.
 - **build** pauses at the design-gate and final sign-off (never auto-approved); **ship** does not.
 - **Full gate** (fix failures — including pre-existing — before proceeding): unit → build → lint →
@@ -180,13 +191,22 @@ Autonomy removes *pauses*, not *safeguards*. `/forge:ship`:
 
 ## Bundled review agents
 
-Forge ships its seven Claude review agents so the battery works on a fresh install: `code-reviewer`,
+Forge ships its eight Claude review agents so the battery works on a fresh install: `code-reviewer`,
 `security-reviewer`, `typescript-reviewer`, `performance-optimizer`, `refactor-cleaner`,
-`silent-failure-hunter`, `database-reviewer` — plus `codex-reviewer`, the forwarder for the optional
-cross-model lens (see below). Each returns a `{ satisfied, findings[], summary }` verdict the arc
-consumes. If you already have your own agent with one of these names, yours takes precedence; if a
-named agent is missing, the arc falls back to a general-purpose agent with the same review lens —
-it never skips a review.
+`silent-failure-hunter`, `database-reviewer`, `ui-reviewer` — plus `codex-reviewer`, the forwarder
+for the optional cross-model lens (see below). Each returns a `{ satisfied, findings[], summary }`
+verdict the arc consumes.
+
+`ui-reviewer` runs only when `TOUCHES_UI=1` on a non-trivial diff. It is a static code reviewer
+(it cannot see rendered pixels): accessibility (WCAG 2.2 AA at code level), responsive/mobile, and
+loading/empty/error states, always; RTL (logical properties, `dir`, mirrored icons, bidi
+isolation) only when the repo signal `HAS_RTL=1`; hard-coded strings only when `HAS_I18N=1`.
+
+Forge calls its agents by their plugin-namespaced name, `forge:<name>` (for example
+`forge:code-reviewer`), so a user or project agent with the same name no longer replaces Forge's.
+Every build and ship run starts with `forge-agents-check.mjs`, which prints one ⚠️ line, with the
+path, for each such same-named agent. If a `forge:<name>` agent type is unavailable, the arc logs it
+and falls back to a general-purpose agent with the same review lens — it never skips a review.
 
 ## Cross-model review (optional)
 
@@ -222,13 +242,129 @@ grade its own work. The optional cross-model lens adds a second opinion from an 
 Inspired by OpenAI's [codex-plugin-cc](https://github.com/openai/codex-plugin-cc) (Apache-2.0);
 Forge calls the Codex CLI or the OpenAI API directly and does not bundle the plugin.
 
+## Destructive-command guard
+
+**The guard runs in every Claude Code session where Forge is installed, not just Forge runs.**
+`hooks/hooks.json` registers a `PreToolUse` hook on the `Bash` tool that runs
+`scripts/forge-guard.mjs` before every Bash call. It reads the command text and answers **allow**,
+**ask** or **deny**:
+
+- **allow prints nothing** and exits 0, so your normal permission prompt still applies. The guard
+  never auto-approves a command; it only adds asks and denies.
+- **ask / deny** print the documented `hookSpecificOutput` JSON (`hookEventName: "PreToolUse"`,
+  `permissionDecision`, and a reason naming the rule, e.g. `forge-guard [rm-rf-outside]: …`).
+- **Off switches:** `FORGE_GUARD=off` in the environment, or `"guard": false` in the repo's
+  `.a5c/forge.json`. Either allows every command without classifying it. A `FORGE_GUARD=off`
+  written *inside* a command never disables it.
+- **Unattended runs:** `/forge:ship` has no one to answer an ask, so `commands/ship.md` writes
+  `.a5c/forge/unattended` (`forge-guard.mjs --mark-unattended`) before the Workflow and removes it
+  afterwards on every outcome (`--clear-unattended <run id>`, which removes only its own run's
+  line; the marker holds one line per active run and is deleted when the last one clears).
+  While that marker's mtime is under 6 hours old, every ask becomes a deny. An older marker
+  (a crashed session) is ignored. The marker is git-ignored.
+- **Fail-open:** any error inside the hook allows the command and prints one stderr line,
+  `forge-guard: error, allowed: <message>`. A broken guard never blocks every Bash call.
+
+Commands are split on `;`, `&&`, `||`, `|` and newlines, and the strictest decision wins, even when a
+later part does not parse. `bash -c`, `sh -c`, `eval`, `$( … )`, backticks and heredocs fed to a
+shell are unwrapped (up to 4 levels). A shell reading its script from a pipe is classified only
+when the piped text is a literal `echo` / `printf`; any other source (`cat x.sh | sh`,
+`curl … | bash`) asks (`shell-stdin`). Leading `VAR=value`, shell reserved words (`if`, `then`,
+`do`, `else`, `elif`, `while`, `until`, `!`, `{`) and the prefixes `sudo`, `command`, `time`,
+`nohup`, `exec`, `env`, `npx`, `bunx`, `pnpm dlx`, `pnpm exec`, `yarn dlx` and `npm exec` are
+stripped, along with a package's `@version` (`npx vercel@latest`). A `cd` / `pushd` earlier in
+the command is followed: later relative paths are checked against every directory it may have
+moved to, and one the guard cannot follow (a variable, `cd -`, `popd`) makes them ask. Paths resolve against the repo root and
+the session's cwd, including Windows forms (`C:\…`, `/c/…`, `%USERPROFILE%`; letter case is ignored).
+
+| Rule | Decision | Matches |
+|---|---|---|
+| `rm-rf-inside` | allow | `rm` with `-r`/`-R`/`--recursive` (with or without `-f`) whose every target is strictly inside the repo and not `.git` (`rm -rf node_modules`, `rm -rf dist/*`) |
+| `rm-rf-repo-root` | ask | the same, targeting the repo root (`.`, `./`, `$PWD`, `./*`, `*`) |
+| `rm-rf-git-dir` | ask | the same, targeting `.git` or anything inside it |
+| `rm-rf-outside` | deny | the same, targeting `/`, a drive root, `~`, `$HOME`, `%USERPROFILE%`, `..` or any path outside the repo |
+| `rm-rf-unresolved` | ask | the same, with a variable, `$( … )`, `~user`, drive-relative `C:foo`, a `..` in or after a glob or brace (`src/{..,x}`), or a relative path after a `cd` the guard cannot follow |
+| `rm-rf-no-repo` | ask | the same, outside any git repo (deny still applies to `/`, `~` and their ancestors) |
+| `git-push-mirror` | deny | `git push --mirror`, with or without force |
+| `git-push-all-force` | deny | `git push --all` with force |
+| `git-push-delete-protected` | deny | deleting `main`/`master` (`git push origin :main`, `--delete main`, `-d main`) |
+| `git-push-force-protected` | deny | force (`-f`, `--force`, `--force-with-lease`, `-fu`, `+refspec`) to `main`/`master`, including `HEAD:main`, `src:main`, `refs/heads/main`, and a bare `git push -f` while on `main`/`master` |
+| `git-push-force-unknown-branch` | ask | a force push with no target while the current branch can't be read (detached HEAD, not a repo) |
+| `git-push-force-other` | allow | a force push to any other branch |
+| `git-reset-hard` | ask | `git reset --hard` |
+| `git-clean-force` | ask | `git clean -f`, `--force`, `-fdx` |
+| `git-discard-worktree` | ask | `git checkout -- <paths>`, `git checkout .`, and any `git restore` that touches the worktree (not `--staged` alone) |
+| `find-delete-outside` | ask | `find … -delete` with a start path outside the repo or unresolved (inside the repo it is allowed) |
+| `xargs-rm` | ask | `xargs … rm …` |
+| `sql-destructive` | deny | `DROP TABLE/SCHEMA/DATABASE`, `TRUNCATE`, or `DELETE FROM` without `WHERE`, run through `psql`, `mysql`, `mariadb`, `sqlite3`, `supabase db execute` or `prisma db execute` (arguments, heredoc, here-string or piped-in text). SQL words elsewhere (`grep "DROP TABLE"`, `echo`, `git log -S`) are fine |
+| `supabase-reset-remote` | deny | `supabase db reset --linked` or `--db-url` |
+| `supabase-reset-local` | ask | `supabase db reset` (local) |
+| `vercel-prod` | deny | `vercel --prod`, `vercel deploy --prod`, `--target production`, `vercel promote`, `vercel rm`, `vercel remove` |
+| `variable-command` | ask | the command name is itself a variable or substitution (`$X -rf /`) |
+| `eval-variable` | ask | `eval` of only variables (`eval "$CMD"`) |
+| `unwrap-depth` | ask | wrapping nested deeper than 4 levels |
+| `unparsable` | ask | unbalanced quotes or an unterminated substitution, in a command that mentions a rule keyword |
+| `unterminated-heredoc` | ask | a heredoc with no terminator, in a command that mentions a rule keyword |
+| `shell-stdin` | ask | a shell reading its script from a pipe whose source is not a literal `echo` / `printf` (`cat x.sh | sh`, `curl … | bash`) |
+| `none` | allow | nothing matched |
+
+**It is a net for common destructive commands, not a sandbox.** Limits:
+- it sees the **Bash tool only**, not other tools or commands you run yourself;
+- it **fails open** on error, and the off switches turn it off;
+- it does not see shell functions or aliases, or commands wrapped in other runners (`timeout`,
+  `nice`, scripts on disk);
+- it does not read files: SQL from a file (`psql -f x.sql`, `psql < x.sql`) is not inspected;
+- it does not cover `git branch -D` or a remapped `push.default`.
+
+Hook contract: [hooks](https://code.claude.com/docs/en/hooks) and
+[plugins reference](https://code.claude.com/docs/en/plugins-reference)
+(`https://code.claude.com/docs/en/hooks`, `https://code.claude.com/docs/en/plugins-reference`).
+
+## Configuration
+
+Per-repo settings live in `.a5c/forge.json` (optional; every key is optional):
+
+| Key | Effect |
+|---|---|
+| `acceptanceGlob` | where `forge-evidence.mjs freeze` looks for the acceptance spec (default `acceptance/*.acceptance.json`) |
+| `ui.rtl` | `true` / `false` forces the `HAS_RTL` repo signal; absent or non-boolean means detection |
+| `ui.i18n` | `true` / `false` forces the `HAS_I18N` repo signal; absent or non-boolean means detection |
+| `guard` | `"guard": false` turns the destructive-command guard off for this repo (strict boolean) |
+
+Example: `{ "ui": { "rtl": true, "i18n": false }, "guard": false }`.
+
+| Environment variable | Effect |
+|---|---|
+| `FORGE_CODEX` | `auto` (default) / `cli` / `api` / `off` — the cross-model lens backend |
+| `FORGE_GUARD` | `FORGE_GUARD=off` turns the guard off in every session that inherits it |
+| `FORGE_PRODUCT_CHALLENGE` | `FORGE_PRODUCT_CHALLENGE=off` skips the build-only product challenge |
+
+Scope flags and signals printed by `scripts/forge-scope.sh`:
+
+| Name | Kind | Set when | Gates |
+|---|---|---|---|
+| `TOUCHES_DB` | diff flag | `migrations/`, `*.sql` or `supabase/` changes | `database-reviewer` (and turns on `TOUCHES_PERF`) |
+| `TOUCHES_API` | diff flag | API route handlers change (`/api/`, `routes/`, `route.ts`) | `database-reviewer`, the slow gate (and turns on `TOUCHES_PERF`) |
+| `TOUCHES_AUTH` | diff flag | auth, RLS, middleware, proxy, RBAC or permission files change | `database-reviewer` |
+| `TOUCHES_PERF` | diff flag | DB/API changes, `*.tsx`/`*.jsx`, or query/repository/worker/queue/batch/cron/cache files | `performance-optimizer` |
+| `TOUCHES_UI` | diff flag | `components/`, `app/**` page/layout/loading/error/not-found, `*.css`/`*.scss`, `tailwind.config.*`, or any `*.tsx`/`*.jsx` outside an `api/` path | `ui-reviewer`, the slow gate (build/e2e) |
+| `HAS_RTL` | repo signal | tracked source sets `dir` to rtl, configures an `he`/`ar`/`fa`/`ur` locale, uses Tailwind `rtl:` variants, or ships such a locale file; override `ui.rtl` | RTL checks in `ui-reviewer` |
+| `HAS_I18N` | repo signal | a `package.json` depends on `next-intl`, `i18next`, `react-i18next`, `react-intl` or `@lingui/*`, or the repo has a `messages/` or `locales/` directory; override `ui.i18n` | i18n checks in `ui-reviewer` |
+
+Repo signals describe the repo, not the diff. They read tracked files only (`git ls-files` /
+`git grep`), never `node_modules`, docs, tests, fixtures or stories.
+
 ## Helper scripts
 
 Portable, dependency-free scripts the arc copies into the target repo's `scripts/` (build) or runs
 from the plugin (ship):
 
-- **`forge-scope.sh`** — computes the changed-file set + `TOUCHES_DB/API/AUTH/PERF` flags that scope
-  the review battery and gate its conditional lenses.
+- **`forge-scope.sh`** — computes the changed-file set + the `TOUCHES_DB/API/AUTH/PERF/UI` diff
+  flags that scope the review battery and gate its conditional lenses, plus the `HAS_RTL` /
+  `HAS_I18N` repo signals for `ui-reviewer` (detected from tracked files only, never
+  `node_modules`; `.a5c/forge.json` → `"ui": { "rtl": true|false, "i18n": true|false }` overrides).
+- **`forge-agents-check.mjs`** — run at the start of every build and ship: warns, with the path,
+  about each user or project agent that has the same name as a bundled one. Always exits 0.
 - **`gate-summary.sh`** — runs a gate and emits only `PASS` or the exit code + failing lines, so
   green logs never flood context.
 - **`forge-codex-review.mjs`** (+ two `forge-codex-review.schema.*.json`) — the cross-model runner:
@@ -236,6 +372,12 @@ from the plugin (ship):
 - **`forge-evidence.mjs`** — freezes the requirements at plan approval, then re-runs every declared
   proof and renders the PR's Evidence section into the repo's own PR template.
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
+- **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
+  `PreToolUse` hook in every session and is never copied; `--mark-unattended` /
+  `--clear-unattended <id>` is the marker CLI `commands/ship.md` calls.
+- **`forge-guard-lex.mjs`**, **`forge-guard-paths.mjs`**, **`forge-guard-rules.mjs`** — the guard's
+  shell lexer and keyword prefilter, its prefix stripping and path resolution, and its per-command
+  rules. `forge-guard.mjs` imports them; like it, they run from the plugin and are never copied.
 
 ---
 

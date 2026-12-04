@@ -1,81 +1,81 @@
 {
-  "frozenAt": "2026-11-02T09:29:30.096Z",
-  "frozenCommit": "c3834616a76d7ab4ba1f95685c49d40eb984ceea",
+  "frozenAt": "2026-12-04T16:13:18.598Z",
+  "frozenCommit": "23a680a2a27d69bc84f82bc2cccdedc61d50aa89",
   "source": "task-prompt",
   "requirements": [
     {
       "id": "R1",
-      "text": "A requirement with no evidence entry → ⚠️ open, still listed. Status in `evidence.json` from the agent is ignored.",
+      "text": "R1 `forge-scope.sh` computes `TOUCHES_UI`, `HAS_RTL` and `HAS_I18N`, the `forge.json` override works, and the scope agent no longer judges `TOUCHES_UI`.",
       "origin": "prompt"
     },
     {
       "id": "R2",
-      "text": "A passing named test → ✅; a failing one → ❌; an unknown runner → ⚠️ open.",
+      "text": "R2 ui-reviewer runs only when `TOUCHES_UI=1` on a non-trivial diff, in build and ship, and raises RTL or i18n findings only when the matching signal is 1.",
       "origin": "prompt"
     },
     {
       "id": "R3",
-      "text": "A command proof matching exit code and stdout regex → ✅; a mismatch → ❌. It runs with `shell: false`, with no pipes.",
+      "text": "R3 ui-reviewer is bundled, honours the verdict contract and is listed in the README.",
       "origin": "prompt"
     },
     {
       "id": "R4",
-      "text": "`(mocked?)` is flagged for an undeclared `jest.mock`. The `frozen before impl`, `new test`, `pre-existing` and `mutation-verified` labels are each derived correctly from fixture git history.",
+      "text": "R4 The guard allows, asks and denies exactly per the rules table, including the chained, wrapped and flag-variant cases.",
       "origin": "prompt"
     },
     {
       "id": "R5",
-      "text": "A local `test-results/` artifact path → ⚠️ open, \"not reachable\".",
+      "text": "R5 An ask becomes a deny while a fresh unattended marker exists. `FORGE_GUARD=off` allows everything. A hook error allows the command.",
       "origin": "prompt"
     },
     {
       "id": "R6",
-      "text": "No CI on the PR head → the ⛔ line, plus an Open item.",
+      "text": "R6 The product challenge appears only in build, only for `taskKind: feature` with a new surface, with at most 5 points, before the freeze.",
       "origin": "prompt"
     },
     {
       "id": "R7",
-      "text": "`requirements.json` edited after its first commit → the drift warning.",
+      "text": "R7 Each numbered item is its own commit series in order, and `npm test` passes at the end of each.",
       "origin": "prompt"
     },
     {
       "id": "R8",
-      "text": "The repo PR template is preserved: fixture template sections all appear in the output in order, and Evidence is inserted or filled.",
+      "text": "R8 The version is 0.7.0 everywhere, and the CHANGELOG, README and help match the code, including the guard's every-session scope.",
       "origin": "prompt"
     },
     {
       "id": "R9",
-      "text": "Windows CRLF inputs parse correctly (same class as the 0.4.1 bug).",
-      "origin": "prompt"
+      "text": "The guard's allow decision prints nothing and exits 0, so it never bypasses the user's permission prompt; deny and ask print the documented PreToolUse `hookSpecificOutput` JSON (decisions H3–H4).",
+      "origin": "plan"
     },
     {
       "id": "R10",
-      "text": "**Parity guard:** `build.md`, `ship.md` and `forge-auto.js` all reference `forge-evidence.mjs`. Mutation-verify it: remove the reference from one file, watch the test fail, restore, and record it in an `@mutation-verified` block.",
-      "origin": "prompt"
+      "text": "The hardening rows behave as decided: a force push with no target is denied on main/master, allowed on another branch, and asked when the branch can't be read; `--mirror` is denied; `--all` is denied with force; deleting main/master is denied; `vercel --target production` is denied; `npx`, `bunx`, `pnpm dlx`, `pnpm exec` and `yarn dlx` are stripped (D4).",
+      "origin": "plan"
     },
     {
       "id": "R11",
-      "text": "Extend `agents-bundled.test.mjs`-style checks so the README lists `forge-evidence.mjs` among the shipped helpers.",
-      "origin": "prompt"
+      "text": "The guard handles Windows paths (`C:\\…`, `/c/…`, backslashes, `%USERPROFILE%`, case-only differences count as inside the repo), and `tests/forge-guard.test.mjs` passes on Windows as well as Linux (D1, D2).",
+      "origin": "plan"
     },
     {
       "id": "R12",
-      "text": "`freeze` writes `.a5c/forge/requirements.json` from an acceptance spec (ids verbatim) or the task prompt's list, refuses to overwrite without --force, and tags PLAN additions `origin: \"plan\"`.",
+      "text": "`ship.md` owns the unattended marker: it writes `.a5c/forge/unattended` before the Workflow call and deletes it after the call on every outcome; `forge-auto.js` has no marker step; the marker is git-ignored (D3).",
       "origin": "plan"
     },
     {
       "id": "R13",
-      "text": "`build.md` PHASE A–D, `ship.md` and `forge-auto.js` run the freeze, the evidence task (pinned to the working branch) and the PR insertion; a branch mismatch forces every row to open.",
+      "text": "`SKIPPED.md` records every suite the spec names that does not exist in Forge, and records the Windows-only `forge-codex-review.test.mjs` harness failure as a resolved Open item (fixed in this branch by owner decision, superseding D1).",
       "origin": "plan"
     },
     {
       "id": "R14",
-      "text": "`forge-summary.mjs` prints `Evidence: n✅ n❌ n⚠️ n⏭` from `evidence.result.json`.",
+      "text": "Forge calls every bundled reviewer by its plugin-namespaced name `forge:<name>` (forge-auto.js `agentType`, with a logged fallback; build.md PHASE B `subagent_type`). Every build and ship run starts with `scripts/forge-agents-check.mjs`, which warns, with the path, about each user or project agent that has the same name as a bundled one (D6).",
       "origin": "plan"
     },
     {
       "id": "R15",
-      "text": "`help.md`, `README.md` and `CHANGELOG.md` (0.6.0) document the evidence section, the strength labels and the declare-location / script-computes-status rule.",
+      "text": "Recursive `rm` without `-f` follows the same rules as `rm -rf`; `git checkout -- <paths>`, `git checkout .` and worktree-touching `git restore` ask; `find … -delete` from a start path outside the repo asks; `xargs rm` asks (D7).",
       "origin": "plan"
     }
   ]

@@ -387,9 +387,14 @@ function ciLine(headSha) {
   return { ran: true, failing: c('failure') + c('timed_out') + c('cancelled'), line: `${runs.length} check run(s) on ${headSha.slice(0, 7)}: ${parts.join(' · ')}${link ? ` — [checks](${link})` : ''}` }
 }
 
-// ── drift: requirements.json vs its first committed version ──────────────────
+// ── drift: requirements.json vs this branch's freeze ─────────────────────────
+// The baseline is the first commit on this branch (MERGE_BASE..HEAD) that touched the file. On a
+// repo's second Forge PR, main already holds the previous PR's copy and this branch only modifies
+// it at its freeze, so "the commit that first added it" would compare against the wrong freeze.
+// With no merge base, or no branch commit touching it, fall back to the first-ever add.
 function drift(current) {
-  const first = git('log', '--diff-filter=A', '--format=%H', '--', REQ_REL).split('\n').filter(Boolean).pop()
+  const onBranch = MERGE_BASE ? git('log', '--reverse', '--format=%H', `${MERGE_BASE}..HEAD`, '--', REQ_REL).split('\n').filter(Boolean)[0] : null
+  const first = onBranch || git('log', '--diff-filter=A', '--format=%H', '--', REQ_REL).split('\n').filter(Boolean).pop()
   if (!first) return { warning: `requirements.json is not committed yet, so drift since the freeze cannot be checked.`, changed: false }
   let orig
   try { orig = JSON.parse(execFileSync('git', ['show', `${first}:${REQ_REL}`], { cwd: CWD, encoding: 'utf8' }).replace(/^﻿/, '')) } catch { return { warning: 'the first committed requirements.json is unreadable.', changed: true } }

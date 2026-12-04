@@ -21,6 +21,10 @@ If the arguments are empty, ask the user for the task prompt and stop.
 phases). If `babysitter:babysit` is not installed, tell the user to install it and stop:
 `claude plugin marketplace add a5c-ai/babysitter` then
 `claude plugin install --scope user babysitter@a5c.ai` (restart, then re-run `/forge:build`).
+Then run the agent-name check from this plugin's `scripts/` and show its output verbatim:
+`node "<this plugin>/scripts/forge-agents-check.mjs"`. It prints one ⚠️ line per user or project
+agent that has the same name as a bundled Forge agent (Forge calls `forge:<name>`, so that agent
+is not used by Forge), or `forge: no agent name clashes`. It always exits 0 and never blocks.
 
 ---
 
@@ -72,9 +76,12 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    if present). Render a **"Reuse-audit findings (REVIEW BEFORE PROCEEDING)"** block, and
    explicitly flag any place where the prompt's stated ground truth is wrong (e.g. "these
    files are already on main"). If the audit changes the plan, say so.
-2. **Pick the process shape:** flat phase-list when the first phase is "implement X" and the
-   work is well-defined; a HYPOTHESES tree when the first phase is "investigate" (unknown
-   bug class, competing causal models).
+2. **Pick the process shape and classify the task:** flat phase-list when the first phase is
+   "implement X" and the work is well-defined; a HYPOTHESES tree when the first phase is
+   "investigate" (unknown bug class, competing causal models). State
+   `taskKind: feature | fix | refactor | docs | chore` with a one-line reason. If `taskKind` is
+   `feature`, also list the **new user-facing surfaces** it adds (route, page, table, agent,
+   command, setting), or `none`.
 3. **Author the process** (`.a5c/processes/<name>.js` + `.process.md` + `.mermaid.md` +
    `.inputs.json`) using the repo's process idioms. Encode the verified ground truth as
    constants. Use **drift-resistant prompts**: read spec/artifact bytes at run time via a
@@ -101,6 +108,18 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    show a **"Cross-model objections (<backend>)"** block next to the reuse-audit block, one line
    per objection with its severity, and fold any you accept into the plan. Otherwise show one
    line: `Cross-model plan challenge skipped: <reason>`. Never let it block or auto-approve.
+5b. **Product challenge (optional, never blocks).** Run it only when `taskKind` is `feature`,
+   at least one new surface is listed, and `FORGE_PRODUCT_CHALLENGE` is not `off`. Spawn a
+   **fresh subagent that did not write the plan**, and give it only the task prompt and the plan.
+   It answers three questions: *is this the right problem*, *is there a simpler version with the
+   same user value*, *what is the riskiest assumption*. It returns **at most 5 points**, each with
+   the claim, why it matters to the user, and what would change in the plan. Show a
+   **"Product challenge"** block next to the cross-model block, then, **before step 6**, ask the
+   user to accept or reject each point (**AskUserQuestion**, one option per point). Accepted points
+   become plan additions and go into the `--plan-file` list, so they are frozen in step 6; rejected
+   points stay in the block marked rejected. When it does not run, show one line:
+   `Product challenge skipped: <reason>` (`taskKind is <kind>`, `no new user-facing surface`, or
+   `FORGE_PRODUCT_CHALLENGE=off`). It never blocks and never auto-approves.
 6. **Freeze the requirements (before the approval pause).** The agent that does the work must
    not pick what it is graded against. Write the task prompt verbatim to a temp file and the
    PLAN's own additions (if any) as a list to another, then run:
@@ -117,8 +136,11 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    array in `requirements.json`. After approval, commit `requirements.json` as the first commit on
    the branch. Changing it later needs a **new human breakpoint** and `--force`; the report flags
    any edit after that first commit as drift at the top of the Evidence section.
-7. **Present** the plan at a high level with the reuse-audit and cross-model blocks and the frozen
-   requirements, then use **AskUserQuestion**
+7. **Present** the plan at a high level with the reuse-audit and cross-model blocks, the
+   Product challenge block (or its skip line) with each point's accepted/rejected answer, the
+   `taskKind` classification, which the user can override at approval, and the frozen
+   requirements. If an override changes whether step 5b applies (for example `feature` ↔ `fix`),
+   rerun 5b and re-freeze with `--force` before approving. Then use **AskUserQuestion**
    for any genuine decisions (design choices, scope, the daily-cap/threshold-style constants).
    **Then PAUSE and ask the user to approve the plan before executing.** Do not create the run.
 
@@ -144,27 +166,33 @@ completion proof, applying the arc at every phase:
 - **Mandatory parallel pre-commit review battery** the moment implementation is complete.
   First compute the scope **once** by running the forge helper `scripts/forge-scope.sh`
   (shipped with this plugin — copy it into the target repo's `scripts/` on first use so the
-  process calls the committed, portable copy). It emits the changed-file set plus
-  `TOUCHES_DB` / `TOUCHES_API` / `TOUCHES_AUTH` / `TOUCHES_PERF` flags. Pass the file set to
+  process calls the committed, portable copy). It emits the changed-file set plus five diff
+  flags, `TOUCHES_DB` / `TOUCHES_API` / `TOUCHES_AUTH` / `TOUCHES_PERF` / `TOUCHES_UI`, and two
+  repo signals, `HAS_RTL` / `HAS_I18N`. The signals describe the repo, not the diff
+  (`.a5c/forge.json` → `ui.rtl` / `ui.i18n` overrides their detection). Pass the file set to
   every reviewer as explicit scope — reviewers read the diff and those files, never "audit the
   repo" — and use the flags to gate the conditional lenses. Launch simultaneously, each
   returning **compact structured findings** (severity · file:line · one-line summary, capped —
-  not prose):
+  not prose). Launch every bundled reviewer by its plugin-namespaced name `forge:<name>` (the
+  Agent tool's `subagent_type`, e.g. `forge:code-reviewer`), so a same-named user agent never
+  stands in for it:
   - **Always, every run** (trouble can come from anywhere — do NOT gate these on the flags):
     `code-reviewer`, `security-reviewer`, `typescript-reviewer`, `silent-failure-hunter`,
     `refactor-cleaner`.
   - **Conditional, gated on the `forge-scope.sh` flags** (skip when the flag is 0, to avoid
     burning tokens on an irrelevant lens): `performance-optimizer` when `TOUCHES_PERF=1`; and
     `database-reviewer` + the RLS / API-security audit checklists when `TOUCHES_DB=1`,
-    `TOUCHES_API=1`, or `TOUCHES_AUTH=1`; and the cross-model lens `codex-reviewer` when the diff
-    is non-trivial and `FORGE_CODEX` is not `off`. It is optional and fail-open: a non-ok status
+    `TOUCHES_API=1`, or `TOUCHES_AUTH=1`; and `ui-reviewer` when `TOUCHES_UI=1` and the diff is
+    non-trivial — pass `HAS_RTL` and `HAS_I18N` into its prompt, since it raises RTL findings
+    only when `HAS_RTL=1` and i18n findings only when `HAS_I18N=1`; and the cross-model lens
+    `codex-reviewer` when the diff is non-trivial and `FORGE_CODEX` is not `off`. It is optional and fail-open: a non-ok status
     means empty findings plus its reason, never a blocked run and never a pass. Its findings are
     adversarially verified by Claude skeptics like everyone else's; it gets no bypass. Run it
     once per review, not once per finder round.
   Resolve **every CRITICAL / HIGH / MEDIUM** (fix it, or justify in a code comment) before
   committing. **Adversarially verify** findings and refute false positives with evidence
-  (cite file:line) rather than "fixing" non-bugs. If a named reviewer agent isn't installed,
-  fall back to `general-purpose` with the same review lens — never skip the review.
+  (cite file:line) rather than "fixing" non-bugs. If a `forge:<name>` agent type isn't
+  installed, fall back to `general-purpose` with the same review lens — never skip the review.
 - **Human breakpoints** (never auto-approve; SendUserFile any composites/artifacts to review):
   a **design gate** after the core design/migration, and a **final sign-off** before commit/PR.
 - **Full gate — fix failures (including pre-existing) before proceeding, never weaken a test:**
