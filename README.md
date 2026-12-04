@@ -180,13 +180,22 @@ Autonomy removes *pauses*, not *safeguards*. `/forge:ship`:
 
 ## Bundled review agents
 
-Forge ships its seven Claude review agents so the battery works on a fresh install: `code-reviewer`,
+Forge ships its eight Claude review agents so the battery works on a fresh install: `code-reviewer`,
 `security-reviewer`, `typescript-reviewer`, `performance-optimizer`, `refactor-cleaner`,
-`silent-failure-hunter`, `database-reviewer` — plus `codex-reviewer`, the forwarder for the optional
-cross-model lens (see below). Each returns a `{ satisfied, findings[], summary }` verdict the arc
-consumes. If you already have your own agent with one of these names, yours takes precedence; if a
-named agent is missing, the arc falls back to a general-purpose agent with the same review lens —
-it never skips a review.
+`silent-failure-hunter`, `database-reviewer`, `ui-reviewer` — plus `codex-reviewer`, the forwarder
+for the optional cross-model lens (see below). Each returns a `{ satisfied, findings[], summary }`
+verdict the arc consumes.
+
+`ui-reviewer` runs only when `TOUCHES_UI=1` on a non-trivial diff. It is a static code reviewer
+(it cannot see rendered pixels): accessibility (WCAG 2.2 AA at code level), responsive/mobile, and
+loading/empty/error states, always; RTL (logical properties, `dir`, mirrored icons, bidi
+isolation) only when the repo signal `HAS_RTL=1`; hard-coded strings only when `HAS_I18N=1`.
+
+Forge calls its agents by their plugin-namespaced name, `forge:<name>` (for example
+`forge:code-reviewer`), so a user or project agent with the same name no longer replaces Forge's.
+Every build and ship run starts with `forge-agents-check.mjs`, which prints one ⚠️ line, with the
+path, for each such same-named agent. If a `forge:<name>` agent type is unavailable, the arc logs it
+and falls back to a general-purpose agent with the same review lens — it never skips a review.
 
 ## Cross-model review (optional)
 
@@ -227,8 +236,12 @@ Forge calls the Codex CLI or the OpenAI API directly and does not bundle the plu
 Portable, dependency-free scripts the arc copies into the target repo's `scripts/` (build) or runs
 from the plugin (ship):
 
-- **`forge-scope.sh`** — computes the changed-file set + `TOUCHES_DB/API/AUTH/PERF` flags that scope
-  the review battery and gate its conditional lenses.
+- **`forge-scope.sh`** — computes the changed-file set + the `TOUCHES_DB/API/AUTH/PERF/UI` diff
+  flags that scope the review battery and gate its conditional lenses, plus the `HAS_RTL` /
+  `HAS_I18N` repo signals for `ui-reviewer` (detected from tracked files only, never
+  `node_modules`; `.a5c/forge.json` → `"ui": { "rtl": true|false, "i18n": true|false }` overrides).
+- **`forge-agents-check.mjs`** — run at the start of every build and ship: warns, with the path,
+  about each user or project agent that has the same name as a bundled one. Always exits 0.
 - **`gate-summary.sh`** — runs a gate and emits only `PASS` or the exit code + failing lines, so
   green logs never flood context.
 - **`forge-codex-review.mjs`** (+ two `forge-codex-review.schema.*.json`) — the cross-model runner:

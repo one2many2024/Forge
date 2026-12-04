@@ -21,6 +21,11 @@ If the task portion is empty, ask the user for the task prompt and stop.
 
 ## What ship does (and does NOT do)
 
+- **Agent-name check first.** In the main loop (the Workflow has no fs), run
+  `node "<this plugin>/scripts/forge-agents-check.mjs"` and show its output verbatim. It prints
+  one ⚠️ line per user or project agent that has the same name as a bundled Forge agent (the
+  Workflow calls every bundled reviewer as `forge:<name>`, so that agent is not used by Forge),
+  or `forge: no agent name clashes`. It always exits 0 and never blocks the run.
 - **Opt-in authorized.** This command's instructions explicitly authorize the `Workflow` tool.
   Invoke the `Workflow` tool with `{ scriptPath: "<this plugin>/workflows/forge-auto.js",
   args: { task: "<the task prompt>", baseBranch: "main", codex: "<FORGE_CODEX, default auto>" } }`.

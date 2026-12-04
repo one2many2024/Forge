@@ -56,7 +56,18 @@ async function A(prompt, opts) {
     return null
   }
   agentCount += 1
-  return agent(prompt, opts)
+  try {
+    return await agent(prompt, opts)
+  } catch (e) {
+    // A bundled reviewer runs as forge:<name>. If that agent type is not registered (an older
+    // Claude Code, a renamed plugin), retry ONCE as the default subagent with the same prompt:
+    // logged, never silent, and never a skipped review. Any other failure propagates as before.
+    if (!opts || !opts.agentType) throw e
+    log(`agent type ${opts.agentType} unavailable — falling back to the default subagent`)
+    const { agentType, ...rest } = opts
+    agentCount += 1
+    return agent(prompt, rest)
+  }
 }
 
 const SEV_RANK = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
@@ -76,13 +87,16 @@ const SCOPE_SCHEMA = {
     trivial: { type: 'boolean' },
     flags: {
       type: 'object',
-      required: ['TOUCHES_DB', 'TOUCHES_API', 'TOUCHES_AUTH', 'TOUCHES_PERF', 'TOUCHES_UI'],
+      required: ['TOUCHES_DB', 'TOUCHES_API', 'TOUCHES_AUTH', 'TOUCHES_PERF', 'TOUCHES_UI', 'HAS_RTL', 'HAS_I18N'],
       properties: {
         TOUCHES_DB: { type: 'boolean' },
         TOUCHES_API: { type: 'boolean' },
         TOUCHES_AUTH: { type: 'boolean' },
         TOUCHES_PERF: { type: 'boolean' },
         TOUCHES_UI: { type: 'boolean' },
+        // Repo signals, not diff flags: they gate the ui-reviewer's RTL and i18n lenses.
+        HAS_RTL: { type: 'boolean' },
+        HAS_I18N: { type: 'boolean' },
       },
     },
   },
@@ -193,9 +207,25 @@ function selectReviewers(trivial, flags, codexMode) {
   ]
     .concat(flags.TOUCHES_PERF ? ['performance-optimizer'] : [])
     .concat((flags.TOUCHES_DB || flags.TOUCHES_API || flags.TOUCHES_AUTH) ? ['database-reviewer'] : [])
+    .concat(flags.TOUCHES_UI ? ['ui-reviewer'] : [])
     .concat(codexMode !== 'off' ? ['codex-reviewer'] : [])
 }
 // </select-reviewers>
+
+// <agent-types> — a pure function; tests extract it. Claude Code registers plugin agents as
+// forge:<name>, so a same-named user agent can never stand in for a bundled reviewer.
+function agentTypeFor(name) {
+  return `forge:${name}`
+}
+// </agent-types>
+
+// <ui-signals> — a pure function; tests extract it. Only the ui-reviewer prompt carries it.
+function uiSignals(flags) {
+  const rtl = flags && flags.HAS_RTL ? 1 : 0
+  const i18n = flags && flags.HAS_I18N ? 1 : 0
+  return `Repo signals: HAS_RTL=${rtl} HAS_I18N=${i18n}. Raise RTL findings only when HAS_RTL=1 and i18n findings only when HAS_I18N=1.\n\n`
+}
+// </ui-signals>
 
 const VERDICT_SCHEMA = { type: 'object', required: ['real', 'reason'], properties: { real: { type: 'boolean' }, reason: { type: 'string' } } }
 // `branch` is required so a gate result carries the branch it MEASURED. Agents
@@ -278,13 +308,15 @@ async function run() {
     { phase: 'Implement', label: 'implement' },
   )
 
-  // -- Scope: changed-file set, TOUCHES_* flags, and a TRIVIAL judgement -----
+  // -- Scope: changed-file set, TOUCHES_* flags + repo signals, and a TRIVIAL judgement --
   const scope = await A(
     `Run \`bash scripts/forge-scope.sh ${baseBranch}\` (copy it from this plugin into scripts/ ` +
-    `first if absent). Return its changed-file set and flags. Also return \`branch\` = the output ` +
+    `first if absent). Return its changed-file set and flags. Copy TOUCHES_DB, TOUCHES_API, ` +
+    `TOUCHES_AUTH, TOUCHES_PERF, TOUCHES_UI, HAS_RTL and HAS_I18N exactly from the script output ` +
+    `(1 → true, 0 → false); do not judge any flag yourself. Also return \`branch\` = the output ` +
     `of \`git rev-parse --abbrev-ref HEAD\` (the branch implement created — NOT ${baseBranch}), ` +
-    `set TOUCHES_UI (any .tsx/.jsx or component/page change) and trivial=true ONLY if the whole ` +
-    `diff is comment/doc/config with zero logic/type/test/behaviour change.`,
+    `and trivial=true ONLY if the whole diff is comment/doc/config with zero ` +
+    `logic/type/test/behaviour change.`,
     { phase: 'Implement', label: 'scope', schema: SCOPE_SCHEMA },
   )
   const files = (scope && scope.files) ? scope.files : []
@@ -332,7 +364,7 @@ async function run() {
           `adding, editing, re-ranking or dropping), its status as codexStatus, its backend as ` +
           `codexBackend ("none" if null) and its reason as codexReason ("" if null). On any non-ok ` +
           `status return an EMPTY findings array. Never print env vars or keys.`,
-          { phase: 'Review', label: 'review:codex-reviewer', schema: CODEX_SCHEMA },
+          { phase: 'Review', label: 'review:codex-reviewer', schema: CODEX_SCHEMA, agentType: agentTypeFor(r) },
         ).then((x) => {
           if (!x) return []
           codexLens.status = x.codexStatus
@@ -345,10 +377,11 @@ async function run() {
         })
       }
       return A(
-        `${onBranch}${r}: review ONLY these changed files (never audit the repo):\n${scopeLine}\n\nRound ` +
+        `${onBranch}${r === 'ui-reviewer' ? uiSignals(flags) : ''}${r}: review ONLY these changed files ` +
+        `(never audit the repo):\n${scopeLine}\n\nRound ` +
         `${round}. Return compact findings — severity · file:line · one-line. If the change is ` +
         `genuinely fine, return an EMPTY findings array; do not invent issues.`,
-        { phase: 'Review', label: `review:${r}`, schema: FINDINGS_SCHEMA },
+        { phase: 'Review', label: `review:${r}`, schema: FINDINGS_SCHEMA, agentType: agentTypeFor(r) },
       ).then((x) => (x && x.findings) ? x.findings : [])
     }))).filter(Boolean).flat()
 

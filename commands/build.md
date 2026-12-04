@@ -21,6 +21,10 @@ If the arguments are empty, ask the user for the task prompt and stop.
 phases). If `babysitter:babysit` is not installed, tell the user to install it and stop:
 `claude plugin marketplace add a5c-ai/babysitter` then
 `claude plugin install --scope user babysitter@a5c.ai` (restart, then re-run `/forge:build`).
+Then run the agent-name check from this plugin's `scripts/` and show its output verbatim:
+`node "<this plugin>/scripts/forge-agents-check.mjs"`. It prints one ⚠️ line per user or project
+agent that has the same name as a bundled Forge agent (Forge calls `forge:<name>`, so that agent
+is not used by Forge), or `forge: no agent name clashes`. It always exits 0 and never blocks.
 
 ---
 
@@ -144,27 +148,33 @@ completion proof, applying the arc at every phase:
 - **Mandatory parallel pre-commit review battery** the moment implementation is complete.
   First compute the scope **once** by running the forge helper `scripts/forge-scope.sh`
   (shipped with this plugin — copy it into the target repo's `scripts/` on first use so the
-  process calls the committed, portable copy). It emits the changed-file set plus
-  `TOUCHES_DB` / `TOUCHES_API` / `TOUCHES_AUTH` / `TOUCHES_PERF` flags. Pass the file set to
+  process calls the committed, portable copy). It emits the changed-file set plus five diff
+  flags, `TOUCHES_DB` / `TOUCHES_API` / `TOUCHES_AUTH` / `TOUCHES_PERF` / `TOUCHES_UI`, and two
+  repo signals, `HAS_RTL` / `HAS_I18N`. The signals describe the repo, not the diff
+  (`.a5c/forge.json` → `ui.rtl` / `ui.i18n` overrides their detection). Pass the file set to
   every reviewer as explicit scope — reviewers read the diff and those files, never "audit the
   repo" — and use the flags to gate the conditional lenses. Launch simultaneously, each
   returning **compact structured findings** (severity · file:line · one-line summary, capped —
-  not prose):
+  not prose). Launch every bundled reviewer by its plugin-namespaced name `forge:<name>` (the
+  Agent tool's `subagent_type`, e.g. `forge:code-reviewer`), so a same-named user agent never
+  stands in for it:
   - **Always, every run** (trouble can come from anywhere — do NOT gate these on the flags):
     `code-reviewer`, `security-reviewer`, `typescript-reviewer`, `silent-failure-hunter`,
     `refactor-cleaner`.
   - **Conditional, gated on the `forge-scope.sh` flags** (skip when the flag is 0, to avoid
     burning tokens on an irrelevant lens): `performance-optimizer` when `TOUCHES_PERF=1`; and
     `database-reviewer` + the RLS / API-security audit checklists when `TOUCHES_DB=1`,
-    `TOUCHES_API=1`, or `TOUCHES_AUTH=1`; and the cross-model lens `codex-reviewer` when the diff
-    is non-trivial and `FORGE_CODEX` is not `off`. It is optional and fail-open: a non-ok status
+    `TOUCHES_API=1`, or `TOUCHES_AUTH=1`; and `ui-reviewer` when `TOUCHES_UI=1` and the diff is
+    non-trivial — pass `HAS_RTL` and `HAS_I18N` into its prompt, since it raises RTL findings
+    only when `HAS_RTL=1` and i18n findings only when `HAS_I18N=1`; and the cross-model lens
+    `codex-reviewer` when the diff is non-trivial and `FORGE_CODEX` is not `off`. It is optional and fail-open: a non-ok status
     means empty findings plus its reason, never a blocked run and never a pass. Its findings are
     adversarially verified by Claude skeptics like everyone else's; it gets no bypass. Run it
     once per review, not once per finder round.
   Resolve **every CRITICAL / HIGH / MEDIUM** (fix it, or justify in a code comment) before
   committing. **Adversarially verify** findings and refute false positives with evidence
-  (cite file:line) rather than "fixing" non-bugs. If a named reviewer agent isn't installed,
-  fall back to `general-purpose` with the same review lens — never skip the review.
+  (cite file:line) rather than "fixing" non-bugs. If a `forge:<name>` agent type isn't
+  installed, fall back to `general-purpose` with the same review lens — never skip the review.
 - **Human breakpoints** (never auto-approve; SendUserFile any composites/artifacts to review):
   a **design gate** after the core design/migration, and a **final sign-off** before commit/PR.
 - **Full gate — fix failures (including pre-existing) before proceeding, never weaken a test:**
