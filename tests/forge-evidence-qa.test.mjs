@@ -9,8 +9,32 @@
 //   committed file under docs/pr/<branch-slug>/qa/ (git cat-file -e HEAD:<path>).
 //
 // @mutation-verified
-//   Not yet: the implementation does not exist when these tests are committed (RED). The
-//   implementer records here, per test, what was broken and which test failed.
+//   Each mutation was applied by hand, this file run, then restored and re-run (31 pass).
+//   - forge-evidence.mjs: the qa branch skipped when the repo verifier has a map (the verifier
+//     overrides qa rows): "R6: the repo verifier (verify:acceptance) never replaces a qa status" failed.
+//   - forge-evidence.mjs render: refuted passes rendered as plain "✅ pass": "R11: every remaining
+//     finding refuted renders ..." and "R11: two refuted findings are counted ..." failed.
+//   - qaPrItems returned [] instead of the skip line (the skip open item dropped): the four R4
+//     tests "QA enabled and skipped puts ...", "with a gaps.md present ...", "the skip line
+//     replaces Nothing ..." and "QA enabled but qa.result.json missing, or from another branch ..." failed.
+//   - loadQa graded a skipped result as ran: "R4: skipped QA is ⚠️ open ..." and the three skip
+//     open-item tests above failed.
+//   - The screenshot check removed (noShot never opens): the three R6 screenshot tests failed.
+//   - isFindingFailing ignored refuted: "R11: every remaining finding refuted ...", "R11: two
+//     refuted findings ..." and "R11: one unrefuted finding next to a refuted one ..." failed.
+//   - strictThirdParty forced false: "R11: strictThirdParty makes the same third-party finding fail" failed.
+//   - The branch check removed: "R4: a qa.result.json from another branch ..." and "R4: QA enabled
+//     but qa.result.json missing, or from another branch ..." failed.
+//   - refutedQaLines returned []: "R11: pr-body.md lists each refuted finding ..." failed.
+//   - addOpenItem's duplicate check removed: "R4: forge-qa.mjs open-items adds one ... idempotently" failed.
+//   - open[] dropped from qaPrItems: "R4: open[] and notCovered[] entries of a ran result ..." failed.
+//   - The row lookup took rows[0]: "R4: no row for the route × viewport ..." failed.
+//   - The proof route/viewport check removed: "R4: a qa proof without route or viewport ..." failed.
+//   - open-items wrote for any status: "R4: forge-qa.mjs open-items adds nothing for a ran result" failed.
+//   - The MISSING note changed: "R4: a missing qa.result.json is ⚠️ open ..." failed.
+//   - The "preview: <source>" strength dropped: "R6: a clean row with a committed screenshot ..." failed.
+//   - forge-evidence.mjs took the agent's status for qa rows: "R6: an agent-written status on a
+//     qa proof is ignored, in both directions" failed.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

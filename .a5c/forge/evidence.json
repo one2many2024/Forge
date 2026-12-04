@@ -79,7 +79,12 @@
       "--test-name-pattern",
       "^R4: ",
       "tests/forge-evidence-qa.test.mjs",
-      "tests/forge-summary-qa.test.mjs"
+      "tests/forge-summary-qa.test.mjs",
+      "tests/forge-qa-resolve.test.mjs",
+      "tests/forge-qa-resolve-review.test.mjs",
+      "tests/forge-qa-run.test.mjs",
+      "tests/forge-qa-run-review.test.mjs",
+      "tests/forge-evidence-qa-review.test.mjs"
     ],
     "expectExit": 0,
     "expectStdout": "^ℹ fail 0$"
@@ -92,7 +97,9 @@
       "--test-name-pattern",
       "^R6: ",
       "tests/forge-evidence-qa.test.mjs",
-      "tests/forge-summary-qa.test.mjs"
+      "tests/forge-summary-qa.test.mjs",
+      "tests/forge-qa-run.test.mjs",
+      "tests/forge-evidence-qa-review.test.mjs"
     ],
     "expectExit": 0,
     "expectStdout": "^ℹ fail 0$"
@@ -105,7 +112,9 @@
       "--test-name-pattern",
       "^R11: ",
       "tests/forge-evidence-qa.test.mjs",
-      "tests/forge-summary-qa.test.mjs"
+      "tests/forge-summary-qa.test.mjs",
+      "tests/forge-qa-run.test.mjs",
+      "tests/forge-evidence-qa-review.test.mjs"
     ],
     "expectExit": 0,
     "expectStdout": "^ℹ fail 0$"

@@ -340,6 +340,11 @@ function strengthOf(proof) {
   if (src && proof.name && mutationVerified(src, proof.name)) labels.push('mutation-verified')
   return labels
 }
+// git for forge-qa-evidence.mjs's HEAD check (verify-head): { code, stdout }, never throws.
+function gitRun(args) {
+  const r = spawnSync('git', args, { cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  return { code: r.status ?? 1, stdout: r.stdout ?? '' }
+}
 function execOk(...a) {
   try { execFileSync('git', a, { cwd: CWD, stdio: 'ignore' }); return true } catch { return false }
 }
@@ -527,7 +532,7 @@ function mergeIntoTemplate(template, section) {
 }
 
 // ── report ───────────────────────────────────────────────────────────────────
-function report() {
+async function report() {
   fs.mkdirSync(DIR, { recursive: true })
   let req
   try { req = readJson(REQ_FILE) } catch {
@@ -551,7 +556,7 @@ function report() {
   let qaText = null
   try { qaText = readText(path.join(CWD, '.a5c', 'forge', 'qa.result.json')) } catch { /* missing: loadQa says so */ }
   const forgeCfg = loadConfig()
-  const qa = QA ? QA.loadQa({ forgeJson: forgeCfg, resultText: qaText, branch }) : null
+  const qa = QA ? await QA.loadQa({ forgeJson: forgeCfg, resultText: qaText, branch, git: gitRun }) : null
   const qaCommitted = (p) => execOk('cat-file', '-e', `HEAD:${p}`)
   const verifierNote = verifier && verifier.map ? 'Statuses taken from the repo\'s own `npm run verify:acceptance` report.'
     : verifier && verifier.error ? `Repo verifier ignored: ${verifier.error}; proofs were re-run one by one.` : null
@@ -633,7 +638,7 @@ function report() {
 if (SUB === 'freeze') process.exitCode = freeze()
 else if (SUB === 'report') {
   // Reports, never blocks: any internal error still exits 0 with the error on stderr.
-  try { report() } catch (e) {
+  try { await report() } catch (e) {
     // Never leave a previous run's result on disk looking current.
     const msg = `## Evidence\n> ⚠️ forge-evidence failed before grading: ${String(e && e.message ? e.message : e).split('\n')[0]}. Nothing was graded.\n`
     try {

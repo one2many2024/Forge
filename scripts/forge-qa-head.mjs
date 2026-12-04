@@ -7,9 +7,9 @@
 // throwaway repo. Nothing runs on import.
 
 import { prSlug } from './forge-qa-config.mjs'
-import { RESULT_FILE, applyRefutation, escapeRe, isMajority, parseVotes, validateEvidenceRef } from './forge-qa-findings.mjs'
+import { RESULT_FILE, applyRefutation, isMajority, parseVotes, screenshotPattern, validateEvidenceRef } from './forge-qa-findings.mjs'
 
-const TESTED_RE = /^[0-9a-f]{7,40}$/i
+export const TESTED_RE = /^[0-9a-f]{7,40}$/i
 const ARTIFACT_FILES = Object.freeze([
   RESULT_FILE,
   '.a5c/forge/evidence.md',
@@ -23,7 +23,7 @@ const ARTIFACT_FILES = Object.freeze([
 // docs/pr/<slug>/qa/, plus the five generated files. Nothing else, requirements.json and
 // evidence.json included.
 export function qaAllowlist(slug) {
-  return { screenshots: new RegExp(`^docs/pr/${escapeRe(slug)}/qa/[^/]+\\.png$`), files: [...ARTIFACT_FILES] }
+  return { screenshots: screenshotPattern(slug), files: [...ARTIFACT_FILES] }
 }
 
 export function isAllowlisted(file, slug) {

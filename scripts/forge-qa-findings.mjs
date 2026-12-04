@@ -80,23 +80,50 @@ export function parseVotes(s) {
 
 export const isMajority = (v) => v !== null && v.k * 2 > v.n
 
-// validateEvidenceRef(ref, { exists, slug }) → bool. Evidence is one of:
-//   an http(s) URL; `<repo-relative file>:<line>` for a file that exists; or a screenshot
-//   `docs/pr/<slug>/qa/<name>.png` that exists. `exists(rel)` is injected (repo-relative).
-export function validateEvidenceRef(ref, { exists, slug }) {
-  if (typeof ref !== 'string' || !ref.trim()) return false
+// screenshotPattern(slug) → the one shape a QA screenshot path may have: a .png one level under
+// docs/pr/<slug>/qa/, no backslash in its name. Shared by refute evidence, graded screenshots
+// and the verify-head allowlist, so the three cannot drift.
+export function screenshotPattern(slug) {
+  return new RegExp(`^docs/pr/${escapeRe(slug)}/qa/[^/\\\\]+\\.png$`)
+}
+
+// evidenceRefTarget(ref, slug) → the shape of a refutation's evidence, without touching disk:
+//   { url } for an http(s) URL, { path } for a screenshot or the file of `<file>:<line>`, or
+//   null when it is none of those. Grading uses it to re-check a refutation; refute adds exists().
+export function evidenceRefTarget(ref, slug) {
+  if (typeof ref !== 'string' || !ref.trim()) return null
   const s = ref.trim()
   if (/^https?:\/\//i.test(s)) {
-    try { return Boolean(new URL(s).hostname) } catch { return false }
+    try { return new URL(s).hostname ? { url: s } : null } catch { return null }
   }
   // No leading / or \ (which also rules out UNC \\server and //server), no drive, no `..`
   // segment; the CLI's `exists` refuses anything resolving outside --cwd as well.
   const isRepoRelative = (p) => !/^[\\/]/.test(p) && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes('..')
-  const shot = new RegExp(`^docs/pr/${escapeRe(slug)}/qa/[^/]+\\.png$`)
-  if (shot.test(s)) return exists(s)
+  if (screenshotPattern(slug).test(s)) return { path: s }
   const m = s.match(/^(.+):(\d+)$/)
-  if (!m || Number(m[2]) < 1 || !isRepoRelative(m[1])) return false
-  return exists(m[1])
+  if (!m || Number(m[2]) < 1 || !isRepoRelative(m[1])) return null
+  return { path: m[1] }
+}
+
+// validateEvidenceRef(ref, { exists, slug }) → bool. Evidence is one of:
+//   an http(s) URL; `<repo-relative file>:<line>` for a file that exists; or a screenshot
+//   `docs/pr/<slug>/qa/<name>.png` that exists. `exists(rel)` is injected (repo-relative).
+export function validateEvidenceRef(ref, { exists, slug }) {
+  const target = evidenceRefTarget(ref, slug)
+  if (!target) return false
+  return target.url ? true : Boolean(exists(target.path))
+}
+
+// refutationProblem(refuted, slug) → null for a refutation that may stand, else why not. Grading
+// re-checks what refute checked (a reason, a skeptic majority, a well-formed evidence ref), so a
+// hand-edited `refuted: true` never clears a finding. Whether the evidence still exists is
+// refute's check, not grading's.
+export function refutationProblem(refuted, slug) {
+  if (!isObj(refuted)) return 'malformed refutation'
+  if (typeof refuted.reason !== 'string' || !refuted.reason.trim()) return 'malformed refutation'
+  if (!isMajority(parseVotes(refuted.votes))) return 'malformed refutation'
+  if (!evidenceRefTarget(refuted.evidence, slug)) return 'malformed refutation'
+  return null
 }
 
 export function escapeRe(s) {

@@ -211,7 +211,7 @@ export async function main(argv, deps = {}) {
       return cmdRefute({ phase: pick('phase'), id: pick('id'), reason: pick('reason'), evidence: pick('evidence'), votes: pick('votes') }, io)
     }
     if (cmd === 'verify-head') return await cmdVerifyHead({ tested: strFlag(flags.tested), branch: branchOf() }, io)
-    if (cmd === 'open-items') return cmdOpenItems({ skipped: strFlag(flags.skipped) }, io)
+    if (cmd === 'open-items') return cmdOpenItems({ skipped: strFlag(flags.skipped), branch: branchOf() }, io)
   } catch (e) {
     err(scrub(`forge-qa: ${cmd} failed: ${e?.stack ?? e}
 `))

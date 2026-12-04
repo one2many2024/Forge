@@ -6,8 +6,16 @@
 //   QA: <routes>×<viewports>, <n> findings [ (<k> refuted, <t> third-party)]
 //
 // @mutation-verified
-//   Not yet: the implementation does not exist when these tests are committed (RED). The
-//   implementer records here, per test, what was broken and which test failed.
+//   Each mutation was applied by hand, this file run, then restored and re-run (10 pass).
+//   - forge-summary.mjs: `L.push(qa)` removed (no QA line): all 10 tests failed.
+//   - qaSummaryLine's skip reason replaced by a constant: "R4: the QA line is right after the
+//     Evidence line when an evidence.result.json exists too" and "R4: enabled and skipped ..." failed.
+//   - DID_NOT_RUN_HERE changed: "R4: enabled with no qa.result.json ..." and "R4: enabled with a
+//     qa.result.json from another branch ..." failed.
+//   - findings counted instead of failing findings: "R11: a ran result is ..." failed.
+//   - the parenthesis always printed: "R11: a clean ran result is "QA: 1×2, 0 findings" ..." failed.
+//   - Not caught alone: removing forge-summary.mjs's own qa.enabled guard left every test green,
+//     because qaSummaryLine checks qa.enabled again. Two layers; each alone is not pinned here.
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

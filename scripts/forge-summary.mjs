@@ -26,7 +26,8 @@
 //              "not recorded" when the file is absent. Counts are copied, never recomputed.
 //   --qa-result  Preview QA's qa.result.json (default .a5c/forge/qa.result.json). Prints the
 //              `QA:` line right after Evidence: "not configured" unless .a5c/forge.json has
-//              qa.enabled === true, else "⚠️ skipped — <reason>" or "<routes>×<viewports>, <n> findings".
+//              qa.enabled === true, else "⚠️ skipped — <reason>", "⚠️ open — <why>" (no rows, or
+//              HEAD moved past the tested commit) or "<routes>×<viewports>, <n> findings".
 //   --codex-lens  the ship workflow result's `codexLens` as JSON. Without it, the cross-model
 //              line falls back to the envelopes forge-codex-review.mjs persists in
 //              <git-dir>/forge/, and otherwise says "not recorded". It never guesses.
@@ -36,7 +37,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { execSync } from 'node:child_process'
+import { execSync, spawnSync } from 'node:child_process'
 
 // ── args ─────────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2)
@@ -350,7 +351,15 @@ async function qaLine() {
   }
   let resultText = null
   try { resultText = fs.readFileSync(path.resolve(CWD, arg('--qa-result', path.join('.a5c', 'forge', 'qa.result.json'))), 'utf-8') } catch { /* missing: loadQa says so */ }
-  return mod.qaSummaryLine(mod.loadQa({ forgeJson, resultText, branch: git('rev-parse --abbrev-ref HEAD') }))
+  const gitRun = (args) => {
+    const r = spawnSync('git', args, { cwd: CWD, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] })
+    return { code: r.status ?? 1, stdout: r.stdout ?? '' }
+  }
+  try {
+    return mod.qaSummaryLine(await mod.loadQa({ forgeJson, resultText, branch: git('rev-parse --abbrev-ref HEAD'), git: gitRun }))
+  } catch (e) {
+    return `QA: ⚠️ skipped — QA line failed (${String(e && e.message ? e.message : e).split('\n')[0].slice(0, 100)})`
+  }
 }
 const qa = await qaLine()
 
