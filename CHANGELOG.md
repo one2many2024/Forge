@@ -18,8 +18,8 @@
 - **Bundled agents are called as `forge:<name>`.** `workflows/forge-auto.js` passes
   `agentType: 'forge:<name>'` for every bundled reviewer, and build PHASE B launches them the same
   way, so a user or project agent with the same name no longer replaces Forge's. If the namespaced
-  type is unavailable the run logs it and falls back once to the default subagent with the same
-  lens; a review is never skipped. New `scripts/forge-agents-check.mjs` runs at the start of every
+  call fails for any reason (an unavailable agent type is one case), the run logs the cause and
+  retries it once as the default subagent with the same prompt; a review is never skipped. New `scripts/forge-agents-check.mjs` runs at the start of every
   build and ship and prints one ⚠️ line, with the path, per same-named user or project agent. It
   always exits 0.
 - **New: destructive-command guard.** `hooks/hooks.json` registers a `PreToolUse` hook on the Bash

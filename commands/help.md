@@ -102,19 +102,24 @@ reads code, not rendered pixels.
 - **ask** — `git reset --hard`, `git clean -f`, `supabase db reset` (local), recursive `rm` of the
   repo root or `.git`, `git-discard-worktree` (`git checkout -- <paths>`, `git checkout .`,
   worktree-touching `git restore`), `find-delete-outside` (`find … -delete` from outside the
-  repo), `xargs-rm` (`xargs … rm`), and anything it cannot parse safely.
+  repo), `xargs-rm` (`xargs … rm`), a force push whose branch it cannot read, and a command it
+  cannot parse safely, but only when that command contains a rule keyword (a command with none
+  is allowed without parsing).
 - **deny** — recursive `rm` (`-rf`, and `-r` / `--recursive` without `-f` too) of `/`, `~`,
-  `$HOME`, `..` or anything outside the repo; force pushes, `--mirror` and deletes of
-  `main`/`master`; destructive SQL through `psql`/`mysql`/`sqlite3`/`supabase db execute`/`prisma db
-  execute`; `supabase db reset --linked`/`--db-url`; `vercel --prod`, `--target production`,
-  `promote`, `rm`, `remove`.
+  `$HOME`, `..` or anything outside the repo; force pushes to `main`/`master`; `--all` with
+  force; `--mirror` to any target; deletes of `main`/`master`; destructive SQL through
+  `psql`/`mysql`/`mariadb`/`sqlite3`/`supabase db execute`/`prisma db execute`;
+  `supabase db reset --linked`/`--db-url`; `vercel --prod`, `--target production`, `promote`,
+  `rm`, `remove`. Force pushes to other branches are allowed.
 - **Off switches:** `FORGE_GUARD=off` in the environment, or `"guard": false` in `.a5c/forge.json`.
 - **Unattended:** `commands/ship.md` owns the marker `.a5c/forge/unattended`: it writes it before
   the Workflow and clears it after, on every outcome. While the marker is under 6 hours old every
   ask becomes a deny.
 - **Fail-open:** an error in the hook allows the command, with one stderr line.
-- It is a net, not a sandbox: Bash tool only, no shell functions or aliases, no SQL read from
-  files. The full rules table is in the README.
+- It is a net, not a sandbox: it sees the Bash tool only; it does not see shell functions or
+  aliases, commands wrapped in other runners (`timeout`, `nice`, scripts on disk), or SQL read
+  from files (`psql -f x.sql`); and it does not cover `git branch -D` or a remapped
+  `push.default`. The full rules table is in the README.
 
 ## Product challenge (build only)
 `/forge:build` classifies every task as `taskKind: feature | fix | refactor | docs | chore`. For a

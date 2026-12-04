@@ -3,10 +3,18 @@
 // Test names start with "R8: " or "R13: " so evidence.json can select them. R7 (commit series
 // order, green at the end of each item) cannot be proven by a unit test and is declared manual.
 //
-// Mutation verification: NOT YET DONE. These guards are written before the files they check are
-// updated, so after item 4 lands the implementer must break each on purpose (version back to
-// 0.6.0, drop the "no measured gain" note, drop the codex Open item), watch it fail, restore it,
-// and replace this paragraph with an @mutation-verified block saying what happened.
+// @mutation-verified (after item 4 landed; each mutation applied alone, the file run, then restored)
+// - .claude-plugin/plugin.json "version" 0.7.0 -> 0.6.0: 2 of 21 failed, "plugin.json version is
+//   0.7.0 and equals the top ..." and "marketplace.json carries the same version as plugin.json".
+// - CHANGELOG 0.7.0 "found no measured gain from" -> "found nothing from": 1 failed, "the CHANGELOG
+//   0.7.0 entry carries the gstack "no measured gain" note and the off switch".
+// - SKIPPED.md: deleted the forge-codex-review.test.mjs Open item line: 1 failed, "SKIPPED.md Open
+//   items names the Windows forge-codex-review harness failure and the CI gap".
+// - README guard section "runs in every Claude Code session" -> "runs in Claude Code sessions":
+//   1 failed, "README.md names ui-reviewer, ... and the every-session scope".
+// - README "Forge ships its eight Claude review agents" -> "seven": 1 failed, "the README and the
+//   CHANGELOG 0.7.0 entry carry no stale "seven" reviewer count".
+// Restored each; the file then passed 21/21.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
