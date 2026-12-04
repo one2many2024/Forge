@@ -167,11 +167,17 @@ async function selectBackend() {
 }
 
 // ── context ───────────────────────────────────────────────────────────────────
-/** Prefer origin/<base>: a local ref of the same name is often stale. @param {string} base */
+/**
+ * Prefer origin/<base>: a local ref of the same name is often stale. null when neither names a
+ * commit, so a missing base is reported rather than diffed (git diff would fail and read as an
+ * empty, clean review).
+ * @param {string} base @returns {string|null}
+ */
 function resolveBase(base) {
-  if (/^origin\//.test(base)) return base
-  if (git(['rev-parse', '--verify', '--quiet', `origin/${base}`]).trim()) return `origin/${base}`
-  return base
+  const isCommit = (/** @type {string} */ ref) => !!git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).trim()
+  if (/^origin\//.test(base)) return isCommit(base) ? base : null
+  if (isCommit(`origin/${base}`)) return `origin/${base}`
+  return isCommit(base) ? base : null
 }
 
 /**
@@ -191,9 +197,8 @@ function fit(chunks, budget) {
   return out.join('')
 }
 
-/** @param {string} base @param {string|null} filesFrom @param {boolean} withFiles */
-function buildReviewContext(base, filesFrom, withFiles) {
-  const b = resolveBase(base)
+/** @param {string} b a base resolveBase returned @param {string|null} filesFrom @param {boolean} withFiles */
+function buildReviewContext(b, filesFrom, withFiles) {
   let files = filesFrom && fs.existsSync(filesFrom)
     ? fs.readFileSync(filesFrom, 'utf-8').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
     : git(['diff', '--name-only', `${b}...HEAD`]).split('\n').map((s) => s.trim()).filter(Boolean)
@@ -364,7 +369,15 @@ async function main() {
   } else {
     const problem = repoProblem()
     if (problem) { env.status = 'unavailable'; env.reason = joinReason(sel.reason, problem); return env }
-    const c = buildReviewContext(arg('--base', 'main') || 'main', arg('--files-from', null), sel.backend === 'api')
+    const wanted = arg('--base', 'main') || 'main'
+    const base = resolveBase(wanted)
+    if (!base) {
+      const tried = /^origin\//.test(wanted) ? 'it names no commit' : `neither ${wanted} nor origin/${wanted} names a commit`
+      env.status = 'unavailable'
+      env.reason = joinReason(sel.reason, `base ref "${wanted}" not found: ${tried}`)
+      return env
+    }
+    const c = buildReviewContext(base, arg('--files-from', null), sel.backend === 'api')
     if (!c.diff.trim()) { env.status = 'ok'; env.reason = joinReason(sel.reason, `empty diff against ${c.base}`); return env }
     context = `<diff base="${c.base}">\n${c.diff}\n</diff>` + (c.contents ? `\n<changed-files>${c.contents}\n</changed-files>` : '')
   }

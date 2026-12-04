@@ -2,7 +2,7 @@
 
 Forge is a Claude Code plugin: Markdown commands, a Workflow script, a `PreToolUse` hook and
 dependency-free Node and Bash helpers. It has no Next.js app, no database, no browser UI and no
-build step. The one suite that exists, `npm test` (`node --test`, 569 tests), was run in full at
+build step. The one suite that exists, `npm test` (`node --test`, 605 tests), was run in full at
 the end of every item on Linux (WSL Ubuntu), and passes in full on Windows too since the
 `forge-codex-review` harness fix in this branch (see Open items). A skip is not a pass; each
 entry below says why the suite cannot run here and what would change that.

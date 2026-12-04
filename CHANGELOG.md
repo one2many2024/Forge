@@ -70,10 +70,12 @@
   could not run, or the run was outside a git repository, `forge-codex-review.mjs` saw an empty
   diff and answered `ok` ("empty diff against main"). Review mode now answers `unavailable` with
   `git could not run: <cause>` or `not inside a git repository`; plan mode still needs no repo.
+  A `--base` that names no commit, locally or on `origin`, is likewise `unavailable` with
+  `base ref "<base>" not found` instead of an empty diff.
 - **Fix: `tests/forge-codex-review.test.mjs` runs on Windows.** Its child env lacked
   `SystemRoot`/`ComSpec`/`PATHEXT` and git, so 22 of 28 tests failed there; on win32 the harness
   now passes those through and appends git's and System32's directories after the codex stub.
-- **Tests:** 569 in all (78 in 0.6.0). New: `forge-scope`, `ui-reviewer`, `forge-agents-check`,
+- **Tests:** 605 in all (78 in 0.6.0). New: `forge-scope`, `ui-reviewer`, `forge-agents-check`,
   `forge-auto-fallback`, the guard suites (`forge-guard`, `-parse`, `-bypasses`, `-arc`),
   `product-challenge` and `version-docs`.
 

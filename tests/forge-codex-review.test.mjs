@@ -387,6 +387,10 @@ test('git that cannot run → unavailable naming git, not an empty-diff ok; mode
   assert.equal(apiCalls.length, calls, 'the model must not be called')
 })
 
+// @mutation-verified
+// Made resolveBase fall through to `return base` when neither ref resolves (the pre-fix shape):
+// this test failed with status 'ok' (empty diff). Restored the fix: it passed, file 31/31 on
+// Windows.
 test('--base naming a ref that does not exist → unavailable naming the base, not an empty-diff ok; model not called', async () => {
   // Neither a local nor an origin/ ref of this name exists, so `git diff` fails; that must not
   // read as a clean review.
