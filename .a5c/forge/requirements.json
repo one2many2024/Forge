@@ -65,7 +65,7 @@
     },
     {
       "id": "R13",
-      "text": "`SKIPPED.md` records every suite the spec names that does not exist in Forge, and an Open item for the Windows-only `forge-codex-review.test.mjs` harness failure (D1).",
+      "text": "`SKIPPED.md` records every suite the spec names that does not exist in Forge, and records the Windows-only `forge-codex-review.test.mjs` harness failure as a resolved Open item (fixed in this branch by owner decision, superseding D1).",
       "origin": "plan"
     },
     {

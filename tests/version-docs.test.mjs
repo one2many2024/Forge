@@ -15,6 +15,11 @@
 // - README "Forge ships its eight Claude review agents" -> "seven": 1 failed, "the README and the
 //   CHANGELOG 0.7.0 entry carry no stale "seven" reviewer count".
 // Restored each; the file then passed 21/21.
+//
+// @mutation-verified (R13 amended at owner decision, 2026-12-04; D1 superseded)
+// - SKIPPED.md: un-checked the forge-codex-review.test.mjs Open item ("- [x] " -> "- [ ] "):
+//   1 failed, "SKIPPED.md Open items marks the Windows forge-codex-review harness failure fixed in
+//   this branch and keeps the CI gap". Restored; the file passed again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -228,15 +233,14 @@ test('R13: SKIPPED.md has a table row for every suite the spec names that does n
   }
 })
 
-test('R13: SKIPPED.md Open items names the Windows forge-codex-review harness failure and the CI gap', () => {
+test('R13: SKIPPED.md Open items marks the Windows forge-codex-review harness failure fixed in this branch and keeps the CI gap', () => {
   const open = section(SKIPPED, /^## Open items/)
   assert.ok(open, 'SKIPPED.md has "## Open items"')
-  const items = open.split('\n').filter((l) => /^- \[ \] /.test(l))
-  const codex = items.find((l) => l.includes('forge-codex-review.test.mjs'))
-  assert.ok(codex, 'an unchecked Open item names forge-codex-review.test.mjs')
+  const lines = open.split('\n')
+  const codex = lines.filter((l) => /^- \[x\] /.test(l)).find((l) => l.includes('forge-codex-review.test.mjs'))
+  assert.ok(codex, 'a checked "- [x] " Open item names forge-codex-review.test.mjs')
   assert.match(codex, /Windows/)
-  assert.match(codex, /SystemRoot/)
-  assert.match(codex, /ComSpec/)
-  assert.match(codex, /separate PR/i)
-  assert.ok(items.some((l) => /CI/.test(l) && /\.github\/workflows/.test(l)), 'the existing "no CI" Open item is kept')
+  assert.match(codex, /fixed in this branch/i)
+  const unchecked = lines.filter((l) => /^- \[ \] /.test(l))
+  assert.ok(unchecked.some((l) => /CI/.test(l) && /\.github\/workflows/.test(l)), 'the existing "no CI" Open item is kept')
 })

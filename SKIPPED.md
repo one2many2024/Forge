@@ -3,8 +3,8 @@
 Forge is a Claude Code plugin: Markdown commands, a Workflow script, a `PreToolUse` hook and
 dependency-free Node and Bash helpers. It has no Next.js app, no database, no browser UI and no
 build step. The one suite that exists, `npm test` (`node --test`, 569 tests), was run in full at
-the end of every item on Linux (WSL Ubuntu). On Windows everything passes except the 22
-pre-existing `forge-codex-review` failures listed under Open items. A skip is not a pass; each
+the end of every item on Linux (WSL Ubuntu), and passes in full on Windows too since the
+`forge-codex-review` harness fix in this branch (see Open items). A skip is not a pass; each
 entry below says why the suite cannot run here and what would change that.
 
 | Suite | Command | Why it is skipped | How to unblock |
@@ -19,5 +19,5 @@ entry below says why the suite cannot run here and what would change that.
 
 ## Open items
 - [ ] CI is not configured on this repository (no `.github/workflows/`), so no check runs exist for the PR head commit and the Evidence section reports ⛔. Add a workflow that runs `npm test` on pull requests.
-- [ ] `tests/forge-codex-review.test.mjs` fails 22 of its 28 tests on Windows (the other 6 pass): its harness builds a child env without `SystemRoot`/`ComSpec`, so the spawned runner cannot start. It passes on Linux and is pre-existing on `main` (78/78 on Linux, 56/78 on Windows at 23a680a); nothing in this branch causes it. Fix in a separate PR (decision D1).
+- [x] `tests/forge-codex-review.test.mjs` failed 22 of 28 tests on Windows. Fixed in this branch (51ce104, 312c1f5): the harness now passes `SystemRoot`/`ComSpec`/`PATHEXT`/`windir` and puts git and System32 on `PATH`, and the script reports git failures as unavailable. Owner decision, superseding D1.
 - [ ] `forge-guard.mjs --mark-unattended` outside a git repo prints `forge-guard: not a git repo; unattended marker not set` to stderr and exits 0, not 1. A frozen test pins that exit code (R12), so it stays; `commands/ship.md` compensates by stopping, without invoking the Workflow, when no `FORGE_UNATTENDED_RUN_ID` is printed. Decide in a later release whether it should exit non-zero.
