@@ -374,9 +374,15 @@ from the plugin (ship):
 - **`forge-qa.mjs`** — Preview QA's deterministic half: `config` reads the `qa` block of
   `.a5c/forge.json` (off unless `qa.enabled` is `true`), and `resolve` picks the preview to test,
   bound to the PR head SHA — the GitHub deployment's own URL first, a `previewUrl` template only
-  when `qa.shaProbe` confirms the SHA, otherwise ⚠️ skipped with the reason. Reads
-  `VERCEL_AUTOMATION_BYPASS_SECRET` from the environment only and scrubs it from all output.
-  Always exits 0.
+  when `qa.shaProbe` confirms the SHA (also when GitHub never shows a ready deployment for it
+  before `waitSeconds`), otherwise ⚠️ skipped with the reason and what GitHub and the probe last
+  saw. A deployment URL must be `https://` (or `http://localhost` / `http://127.0.0.1`), and only
+  deployments and statuses created by `qa.deploymentCreators` count (GitHub logins, default
+  `["vercel[bot]"]`; `[]` turns the check off). That is the defence against a third party with
+  `deployments:write` posting a status that points the bypass secret at its own host. Every skip
+  of an enabled config writes a skipped `.a5c/forge/qa.result.json`, so a stale result never
+  passes. Reads `VERCEL_AUTOMATION_BYPASS_SECRET` from the environment only and scrubs it from
+  all output. config and resolve always exit 0; an unknown subcommand exits 2.
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /

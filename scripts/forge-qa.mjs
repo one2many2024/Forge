@@ -9,14 +9,21 @@
 //   node scripts/forge-qa.mjs config  [--cwd <dir>]
 //   node scripts/forge-qa.mjs resolve [--cwd <dir>] [--sha <40hex>] [--branch <b>]
 //
-// Both print ONE JSON line on stdout and ALWAYS exit 0: they report, they never block.
+// Both print ONE JSON line on stdout. config and resolve always exit 0; an unknown subcommand
+// exits 2. They report, they never block.
 //   config  → { enabled, qa: <normalised config>, warnings: [str] }
 //   resolve → { url, sha, source: "deployment" | "template+probe", origin, deploymentId? }
-//             or { skipped: true, sha, reason }. A skip of an ENABLED config also writes
-//             .a5c/forge/qa.result.json (status "skipped") so evidence never reads it as a pass.
+//             or { skipped: true, sha, reason, detail? }. Every skip of an ENABLED config, the
+//             unexpected-error path included, writes .a5c/forge/qa.result.json (status
+//             "skipped") so evidence never reads a stale "ran" result as a pass. If that write
+//             fails the stale file is removed and the reason says "result file not written".
 //
 // SHA binding: a successful GitHub deployment for the head SHA wins, and QA runs on that
-// deployment's own environment_url. The previewUrl template (a branch alias) is used only when
+// deployment's own environment_url (https, or http only for localhost / 127.0.0.1), and only
+// deployments and statuses created by qa.deploymentCreators (default ["vercel[bot]"]) count:
+// any app with deployments:write could otherwise post a status pointing the bypass secret at
+// its own host. GitHub showing no ready deployment for the head SHA before the deadline falls
+// through to the template. The previewUrl template (a branch alias) is used only when
 // GitHub cannot confirm a deployment AND qa.shaProbe reports the head SHA. Neither → skipped
 // "cannot confirm preview is built from <sha7>". Never a pass.
 //
@@ -28,7 +35,7 @@
 // pure functions and pass fake gh/fetch/clock/sleep.
 
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -56,6 +63,7 @@ const DEFAULTS = Object.freeze({
   strictThirdParty: false,
   maxScreenshots: 12,
   shaProbe: null,
+  deploymentCreators: ['vercel[bot]'],
 })
 
 const INT_RANGES = { waitSeconds: [0, 3600], runTimeoutSeconds: [30, 3600], maxScreenshots: [0, 100] }
@@ -63,6 +71,7 @@ const PREVIEW_URL_RE = /^(https:\/\/[^/{}\s]|http:\/\/(localhost|127\.0\.0\.1)(:
 const REGEX_ENTRY_RE = /^\/(.+)\/([a-z]*)$/
 const DOT_PATH_RE = /^[A-Za-z0-9_$-]+(\.[A-Za-z0-9_$-]+)*$/
 const META_NAME_RE = /^[A-Za-z0-9_.:-]+$/
+const GITHUB_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const show = (v) => JSON.stringify(v) ?? String(v)
@@ -142,6 +151,13 @@ function readKey(key, v, warnings) {
       return stringList(key, v, warnings) ?? undefined
     case 'ignore':
       return stringList(key, v, warnings, checkIgnoreEntry) ?? undefined
+    case 'deploymentCreators': {
+      // [] disables the filter on purpose; a non-empty list that loses every entry must not.
+      const list = stringList(key, v, warnings, (s) => (typeof s === 'string' && GITHUB_LOGIN_RE.test(s) ? null : 'is not a GitHub login'))
+      if (!list) return undefined
+      if (!list.length && v.length) { warnings.push('qa.deploymentCreators has no valid login; using the default'); return undefined }
+      return list
+    }
     default:
       warnings.push(`unknown qa key "${key}"`)
       return undefined
@@ -152,7 +168,7 @@ function readKey(key, v, warnings) {
 // A missing qa block (or forge.json) is silent; an invalid value warns and takes the default.
 export function readQaConfig(forgeJson) {
   const warnings = []
-  const qa = { ...DEFAULTS, routes: [...DEFAULTS.routes], viewports: [...DEFAULTS.viewports] }
+  const qa = { ...DEFAULTS, routes: [...DEFAULTS.routes], viewports: [...DEFAULTS.viewports], deploymentCreators: [...DEFAULTS.deploymentCreators] }
   const raw = isObj(forgeJson) ? forgeJson.qa : undefined
   if (raw === undefined || raw === null) return { enabled: false, qa, warnings }
   if (!isObj(raw)) return { enabled: false, qa, warnings: ['qa must be an object; QA is disabled'] }
@@ -204,58 +220,94 @@ export function environmentMatches(name, wanted) {
   return name === wanted || name.startsWith(`${wanted} – `) || name.startsWith(`${wanted} - `)
 }
 
+// usableWebUrl(v) → v when it is an https URL (or http on localhost / 127.0.0.1) with no
+// credentials, else null. Never throws. Same rule as previewUrl: this URL's origin is where
+// the bypass secret is sent.
+export function usableWebUrl(v) {
+  if (typeof v !== 'string' || !v) return null
+  let u
+  try { u = new URL(v) } catch { return null }
+  if (u.username || u.password) return null
+  if (u.protocol === 'https:' && u.hostname) return v
+  if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) return v
+  return null
+}
+
 const timeOf = (x) => { const t = Date.parse(x?.created_at); return Number.isNaN(t) ? -Infinity : t }
 const newestFirst = (a, b) => timeOf(b) - timeOf(a) || Number(b?.id ?? 0) - Number(a?.id ?? 0)
 
+// An empty creators list disables the filter; otherwise the creator's login must be listed.
+// GitHub logins are case-insensitive.
+function createdByAllowed(x, creators) {
+  if (!Array.isArray(creators) || !creators.length) return true
+  const login = x?.creator?.login
+  return typeof login === 'string' && creators.some((c) => c.toLowerCase() === login.toLowerCase())
+}
+
+// A deployment in the wanted environment, made by an allowed creator, for any SHA.
+const isCandidate = (d, { environment, creators }) =>
+  isObj(d) && typeof d.sha === 'string' && environmentMatches(d.environment, environment) && createdByAllowed(d, creators)
+// …and for exactly the head SHA.
+const isForSha = (d, ctx) => isCandidate(d, ctx) && d.sha === ctx.sha
+
+const DEFAULT_CREATORS = DEFAULTS.deploymentCreators
+
 // pickDeployment → { state: 'ready', url, deploymentId } | { state: 'failed', failedState } |
-// { state: 'pending' | 'none' }. Only the newest status of the newest deployment for EXACTLY the
-// head SHA counts; target_url / log_url are never used, only a non-empty environment_url.
-export function pickDeployment(deployments, statusesById, { sha, environment }) {
-  const mine = (Array.isArray(deployments) ? deployments : [])
-    .filter((d) => isObj(d) && d.sha === sha && environmentMatches(d.environment, environment))
-    .sort(newestFirst)
+// { state: 'pending' | 'none' }. Only the newest allowed status of the newest allowed deployment
+// for EXACTLY the head SHA counts; target_url / log_url are never used, only an environment_url
+// that passes usableWebUrl.
+export function pickDeployment(deployments, statusesById, { sha, environment, creators = DEFAULT_CREATORS }) {
+  const ctx = { sha, environment, creators }
+  const mine = (Array.isArray(deployments) ? deployments : []).filter((d) => isForSha(d, ctx)).sort(newestFirst)
   if (!mine.length) return { state: 'none' }
   const d = mine[0]
-  const statuses = [...(statusesById?.[String(d.id)] ?? [])].filter(isObj).sort(newestFirst)
+  const statuses = [...(statusesById?.[String(d.id)] ?? [])].filter((s) => isObj(s) && createdByAllowed(s, creators)).sort(newestFirst)
   const top = statuses[0]
   if (!top) return { state: 'pending' }
   if (top.state === 'success') {
-    return typeof top.environment_url === 'string' && top.environment_url
-      ? { state: 'ready', url: top.environment_url, deploymentId: d.id }
-      : { state: 'none' }
+    const url = usableWebUrl(top.environment_url)
+    return url ? { state: 'ready', url, deploymentId: d.id } : { state: 'none' }
   }
   if (top.state === 'error' || top.state === 'failure') return { state: 'failed', failedState: top.state }
   if (top.state === 'inactive') return { state: 'none' }
   return { state: 'pending' }
 }
 
-async function ghJson(gh, endpoint) {
+const MAX_WHY = 200
+const firstLine = (s) => (String(s ?? '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '').slice(0, MAX_WHY)
+
+// ghJson → { ok: true, data: [] } | { ok: false, why }. `why` carries the exit code and the first
+// stderr line, scrubbed, so a skip can say WHY GitHub was not usable.
+async function ghJson(gh, endpoint, scrub) {
   let r
-  try { r = await gh(['api', endpoint]) } catch { return { ok: false } }
-  if (!r || r.code !== 0) return { ok: false }
-  try {
-    const data = JSON.parse(r.stdout)
-    return Array.isArray(data) ? { ok: true, data } : { ok: false }
-  } catch { return { ok: false } }
+  try { r = await gh(['api', endpoint]) } catch (e) { return { ok: false, why: scrub(`gh could not run: ${firstLine(e?.message ?? e)}`) } }
+  if (!r || r.code !== 0) {
+    const line = firstLine(r?.stderr)
+    return { ok: false, why: scrub(`exit ${r?.code ?? 'unknown'}${line ? `: ${line}` : ''}`) }
+  }
+  let data
+  try { data = JSON.parse(r.stdout) } catch { return { ok: false, why: 'gh api returned no JSON' } }
+  return Array.isArray(data) ? { ok: true, data } : { ok: false, why: 'gh api returned no JSON array' }
 }
 
-// One poll of GitHub → { usable: false } | { usable: true, pick }.
-async function pollGithubOnce(gh, { sha, environment }) {
-  const list = await ghJson(gh, `repos/{owner}/{repo}/deployments?sha=${sha}&per_page=100`)
-  if (!list.ok) return { usable: false }
+// One poll of GitHub → { ok: false, why } | { ok: true, pick, statusesWhy? }.
+async function pollGithubOnce(gh, ctx, scrub) {
+  const list = await ghJson(gh, `repos/{owner}/{repo}/deployments?sha=${ctx.sha}&per_page=100`, scrub)
+  if (!list.ok) return { ok: false, why: list.why }
   const statusesById = {}
+  let statusesWhy
   for (const d of list.data) {
-    if (!isObj(d) || d.sha !== sha || !environmentMatches(d.environment, environment)) continue
-    const st = await ghJson(gh, `repos/{owner}/{repo}/deployments/${d.id}/statuses?per_page=100`)
+    if (!isForSha(d, ctx)) continue
+    const st = await ghJson(gh, `repos/{owner}/{repo}/deployments/${d.id}/statuses?per_page=100`, scrub)
+    if (!st.ok) statusesWhy = st.why
     statusesById[String(d.id)] = st.ok ? st.data : []
   }
-  return { usable: true, pick: pickDeployment(list.data, statusesById, { sha, environment }) }
+  return { ok: true, pick: pickDeployment(list.data, statusesById, ctx), statusesWhy }
 }
 
-// Polls until `attempt()` returns a value, or the deadline. One attempt is always made, and
+// Polls until `attempt()` returns a value, or the deadline (ms). One attempt is always made, and
 // the loop never sleeps past the deadline. Returns { value } or { timedOut: true }.
-async function pollUntil(waitSeconds, { now, sleep }, attempt) {
-  const deadline = now() + waitSeconds * 1000
+async function pollUntil(deadline, { now, sleep }, attempt) {
   for (let n = 0; ; n++) {
     const value = await attempt(n)
     if (value !== undefined) return { value }
@@ -264,32 +316,41 @@ async function pollUntil(waitSeconds, { now, sleep }, attempt) {
   }
 }
 
-async function staleReason(gh, { sha, environment, waitSeconds }) {
-  const sha7 = sha.slice(0, 7)
-  const all = await ghJson(gh, 'repos/{owner}/{repo}/deployments?per_page=100')
-  const others = all.ok
-    ? all.data.filter((d) => isObj(d) && typeof d.sha === 'string' && d.sha !== sha && environmentMatches(d.environment, environment)).sort(newestFirst)
-    : []
-  const mine = all.ok && all.data.some((d) => isObj(d) && d.sha === sha && environmentMatches(d.environment, environment))
+async function staleReason(gh, ctx, waitSeconds, scrub) {
+  const sha7 = ctx.sha.slice(0, 7)
+  const all = await ghJson(gh, 'repos/{owner}/{repo}/deployments?per_page=100', scrub)
+  const others = all.ok ? all.data.filter((d) => isCandidate(d, ctx) && d.sha !== ctx.sha).sort(newestFirst) : []
+  const mine = all.ok && all.data.some((d) => isForSha(d, ctx))
   if (others.length && !mine) return `only stale deployments (for ${others[0].sha.slice(0, 7)}), none for ${sha7}`
   return `URL never ready within ${waitSeconds}s`
 }
 
-// → { done: result } when GitHub decided (ready, failed or timed out), or { usable: false }.
-async function resolveFromGithub({ cfg, sha }, deps) {
-  const ctx = { sha, environment: cfg.environment }
-  let usable = true
-  const polled = await pollUntil(cfg.waitSeconds, deps, async (n) => {
-    const r = await pollGithubOnce(deps.gh, ctx)
-    if (!r.usable) {
-      if (n === 0) { usable = false; return 'unusable' }
-      return undefined // a transient failure mid-poll: keep polling
+// → { done: result } when GitHub decided (ready or failed), or { fallThrough: { detail, timeout? } }
+// when it could not: unreachable on the first poll, or no ready head-SHA deployment by the
+// deadline (Q2: the template + shaProbe path is tried next; `timeout` is the skip to report
+// when no template is configured).
+async function resolveFromGithub({ cfg, sha }, deps, { deadline, scrub }) {
+  const ctx = { sha, environment: cfg.environment, creators: cfg.deploymentCreators }
+  const seen = { ghWhy: null, statusesWhy: null }
+  const polled = await pollUntil(deadline, deps, async (n) => {
+    const r = await pollGithubOnce(deps.gh, ctx, scrub)
+    if (!r.ok) {
+      if (n === 0) return { unreachable: r.why }
+      seen.ghWhy = r.why // a transient failure mid-poll: remember it, keep polling
+      return undefined
     }
-    return r.pick.state === 'ready' || r.pick.state === 'failed' ? r.pick : undefined
+    if (r.statusesWhy) seen.statusesWhy = r.statusesWhy
+    return r.pick.state === 'ready' || r.pick.state === 'failed' ? { pick: r.pick } : undefined
   })
-  if (!usable) return { usable: false }
-  if (polled.timedOut) return { done: skip(sha, await staleReason(deps.gh, { ...ctx, waitSeconds: cfg.waitSeconds })) }
-  const pick = polled.value
+  if (polled.value?.unreachable) return { fallThrough: { detail: [`GitHub not queryable: ${polled.value.unreachable}`] } }
+  if (polled.timedOut) {
+    const detail = []
+    if (seen.statusesWhy) detail.push(`deployment statuses unreadable: ${seen.statusesWhy}`)
+    if (seen.ghWhy) detail.push(`GitHub not queryable: ${seen.ghWhy}`)
+    const headline = await staleReason(deps.gh, ctx, cfg.waitSeconds, scrub)
+    return { fallThrough: { detail: [`GitHub: ${headline}`, ...detail], timeout: skip(sha, headline, detail) } }
+  }
+  const { pick } = polled.value
   if (pick.state === 'failed') return { done: skip(sha, `preview deployment for ${sha.slice(0, 7)} failed (${pick.failedState})`) }
   return { done: { url: pick.url, sha, source: 'deployment', origin: new URL(pick.url).origin, deploymentId: pick.deploymentId } }
 }
@@ -310,9 +371,16 @@ function readMeta(html, name) {
   return null
 }
 
-// probeSha({ url, probe, secret }, { fetch }) → { sha | null, status, error? }. The request goes
-// to the template's origin + probe.path only, redirects are NOT followed (a redirect could carry
-// the bypass header to another origin), and the header is sent only when a secret is set.
+function redirectOrigin(res, base) {
+  const loc = res.headers?.get?.('location')
+  if (!loc) return null
+  try { return new URL(loc, base).origin } catch { return 'an unparseable location' }
+}
+
+// probeSha({ url, probe, secret }, { fetch }) → { sha | null, status, error?, redirectTo? }. The
+// request goes to the template's origin + probe.path only, redirects are NOT followed (a redirect
+// could carry the bypass header to another origin), and the header is sent only when a secret
+// is set. redirectTo is the origin a 3xx points at.
 export async function probeSha({ url, probe, secret }, { fetch }) {
   let target
   try { target = new URL(url).origin + (probe.path ?? '/') } catch { return { sha: null, status: 0, error: 'invalid probe URL' } }
@@ -321,54 +389,85 @@ export async function probeSha({ url, probe, secret }, { fetch }) {
   try {
     res = await fetch(target, { headers, redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
   } catch (e) {
-    return { sha: null, status: 0, error: `probe request failed: ${e?.message ?? e}` }
+    return { sha: null, status: 0, error: `probe request failed: ${firstLine(e?.message ?? e)}` }
   }
+  if (res.status >= 300 && res.status < 400) return { sha: null, status: res.status, redirectTo: redirectOrigin(res, target) }
   if (!res.ok) return { sha: null, status: res.status }
   try {
     const value = probe.meta ? readMeta(await res.text(), probe.meta) : readDotPath(await res.json(), probe.field)
     return { sha: typeof value === 'string' ? value.trim() : null, status: res.status }
   } catch (e) {
-    return { sha: null, status: res.status, error: `probe body unreadable: ${e?.message ?? e}` }
+    return { sha: null, status: res.status, error: `probe body unreadable: ${firstLine(e?.message ?? e)}` }
   }
 }
 
-const shaMatches = (answer, head) => typeof answer === 'string' && SHA_RE.test(answer) && answer.toLowerCase() === head.toLowerCase()
+const shaMatches = (answer, head) => typeof answer === 'string' && SHA_RE.test(answer) && answer.toLowerCase() === head
 
-async function resolveFromTemplate({ cfg, sha, branch, secret }, deps, ghAttempted) {
-  const unconfirmed = skip(sha, `cannot confirm preview is built from ${sha.slice(0, 7)}`)
-  if (!cfg.previewUrl) return ghAttempted ? unconfirmed : skip(sha, 'enabled but no preview URL source')
-  if (!cfg.shaProbe) return unconfirmed
-  const expanded = expandTemplate(cfg.previewUrl, branch)
-  if (expanded.error) return skip(sha, expanded.error)
-  const polled = await pollUntil(cfg.waitSeconds, deps, async () => {
-    const p = await probeSha({ url: expanded.url, probe: cfg.shaProbe, secret }, deps)
-    if (p.status === 401 || p.status === 403) return secret ? skip(sha, `preview rejected the bypass secret (${p.status})`) : skip(sha, PROTECTED_REASON)
-    return shaMatches(p.sha, sha) ? { url: expanded.url, sha, source: 'template+probe', origin: new URL(expanded.url).origin } : undefined
-  })
-  return polled.timedOut ? unconfirmed : polled.value
+function describeProbe(p) {
+  if (!p) return null
+  if (p.error) return `probe last saw ${p.error}`
+  if (p.sha) return `probe last saw ${p.sha.slice(0, 7)}`
+  if (p.status && (p.status < 200 || p.status >= 300)) return `probe last saw HTTP ${p.status}`
+  return `probe last saw HTTP ${p.status} without a SHA`
 }
 
-const skip = (sha, reason) => ({ skipped: true, sha, reason })
+// One probe answer → a final result, or undefined to keep polling.
+function judgeProbe(p, { sha, secret, origin, url }) {
+  if (p.status === 401 || p.status === 403) return secret ? skip(sha, `preview rejected the bypass secret (${p.status})`) : skip(sha, PROTECTED_REASON)
+  if (p.redirectTo && p.redirectTo !== origin) {
+    const hint = secret ? 'the bypass secret was not accepted' : 'set VERCEL_AUTOMATION_BYPASS_SECRET'
+    return skip(sha, `preview is protected (probe redirected to ${p.redirectTo}); ${hint}`)
+  }
+  return shaMatches(p.sha, sha) ? { url, sha, source: 'template+probe', origin } : undefined
+}
+
+async function resolveFromTemplate({ cfg, sha, branch, secret }, deps, { deadline, ghAttempted, gh }) {
+  const ghDetail = gh?.detail ?? []
+  const unconfirmed = (extra = []) => skip(sha, `cannot confirm preview is built from ${sha.slice(0, 7)}`, [...ghDetail, ...extra])
+  if (!cfg.previewUrl || !cfg.shaProbe) {
+    if (gh?.timeout) return gh.timeout
+    return cfg.previewUrl || ghAttempted ? unconfirmed() : skip(sha, 'enabled but no preview URL source')
+  }
+  const expanded = expandTemplate(cfg.previewUrl, branch)
+  if (expanded.error) return skip(sha, expanded.error, ghDetail)
+  const judge = { sha, secret, origin: new URL(expanded.url).origin, url: expanded.url }
+  let last = null
+  const polled = await pollUntil(deadline, deps, async () => {
+    last = await probeSha({ url: expanded.url, probe: cfg.shaProbe, secret }, deps)
+    return judgeProbe(last, judge)
+  })
+  return polled.timedOut ? unconfirmed([describeProbe(last)].filter(Boolean)) : polled.value
+}
+
+// skip(sha, reason, detail[]) → { skipped, sha, reason, detail? }. `reason` is the headline;
+// `detail` (joined with "; ") says what GitHub and the probe last saw. The CLI folds it into the
+// reason it prints and writes.
+const skip = (sha, reason, detail = []) => (detail.length ? { skipped: true, sha, reason, detail: detail.join('; ') } : { skipped: true, sha, reason })
 
 // resolvePreview({ cfg, sha, branch, secret }, { gh, now, sleep, fetch }) → the resolve result.
 // gh(args[]) → Promise<{ code, stdout, stderr }>; now() → ms; sleep(ms) → Promise; fetch is WHATWG.
+// GitHub and the probe share one deadline of cfg.waitSeconds.
 export async function resolvePreview({ cfg, sha, branch, secret }, deps) {
   if (!cfg || cfg.enabled !== true) return skip(sha ?? null, 'not configured')
   if (typeof sha !== 'string' || !SHA_RE.test(sha)) return skip(sha ?? null, 'head SHA unknown (need a full 40-hex --sha)')
-  if (cfg.fromGithubDeployments) {
-    const gh = await resolveFromGithub({ cfg, sha }, deps)
-    if (gh.done) return gh.done
-  }
-  return resolveFromTemplate({ cfg, sha, branch, secret }, deps, cfg.fromGithubDeployments)
+  const head = sha.toLowerCase()
+  const opts = { deadline: deps.now() + cfg.waitSeconds * 1000, scrub: makeScrubber(secret), ghAttempted: cfg.fromGithubDeployments }
+  const gh = cfg.fromGithubDeployments ? await resolveFromGithub({ cfg, sha: head }, deps, opts) : null
+  if (gh?.done) return gh.done
+  return resolveFromTemplate({ cfg, sha: head, branch, secret }, deps, { ...opts, gh: gh?.fallThrough })
 }
 
 // ── scrubber ─────────────────────────────────────────────────────────────────
-// makeScrubber(secret) → (s) => s with every raw / encodeURIComponent / encodeURI form of the
-// secret replaced by [redacted], in one pass, longest form first. A blank secret → identity.
+// makeScrubber(secret) → (s) => s with every form of the (trimmed) secret replaced by
+// [redacted], in one pass, longest form first: raw, encodeURIComponent, encodeURI and
+// URLSearchParams (space as +), each also with lowercase percent-hex. A blank secret → identity.
 // Any non-empty length is scrubbed; short secrets may over-redact, which is accepted.
-export function makeScrubber(secret) {
-  if (typeof secret !== 'string' || !secret.trim()) return (s) => s
-  const forms = [...new Set([secret, encodeURIComponent(secret), encodeURI(secret)])].sort((a, b) => b.length - a.length)
+const lowerHex = (s) => s.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase())
+export function makeScrubber(rawSecret) {
+  const secret = typeof rawSecret === 'string' ? rawSecret.trim() : ''
+  if (!secret) return (s) => s
+  const encoded = [encodeURIComponent(secret), encodeURI(secret), new URLSearchParams({ s: secret }).toString().slice(2)]
+  const forms = [...new Set([secret, ...encoded, ...encoded.map(lowerHex)])].sort((a, b) => b.length - a.length)
   const re = new RegExp(forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g')
   return (s) => (typeof s === 'string' ? s.replace(re, '[redacted]') : s)
 }
@@ -430,25 +529,58 @@ function skippedResult({ branch, sha, reason, qa }) {
   }
 }
 
+// A flag given without a value parses as `true`; treat anything but a non-empty string as absent.
+const strFlag = (v) => (typeof v === 'string' && v ? v : null)
+const gitLine = (git, args) => { const r = git(args); return r.code === 0 ? r.stdout.trim() || null : null }
+
+// Emits a skip. When QA is enabled it ALWAYS writes the skipped qa.result.json first, with the
+// detail folded into the reason; a failed write is named in the emitted reason.
+function emitSkip(io, cfg, { branch, result }) {
+  let reason = result.detail ? `${result.reason} (${result.detail})` : result.reason
+  if (cfg.enabled) {
+    const failed = io.writeJson(RESULT_FILE, skippedResult({ branch, sha: result.sha, reason, qa: cfg.qa }))
+    if (failed) reason += `; result file not written: ${failed}`
+  }
+  return io.emit({ ...result, reason })
+}
+
 async function cmdResolve(flags, cfg, io) {
-  const git = io.git
-  const head = flags.sha ?? (() => { const r = git(['rev-parse', 'HEAD']); return r.code === 0 ? r.stdout.trim() : null })()
-  if (!cfg.enabled) return io.emit(skip(head, 'not configured'))
-  const branch = flags.branch ?? (() => { const r = git(['rev-parse', '--abbrev-ref', 'HEAD']); return r.code === 0 ? r.stdout.trim() : null })()
+  const head = strFlag(flags.sha) ?? gitLine(io.git, ['rev-parse', 'HEAD'])
+  if (!cfg.enabled) return emitSkip(io, cfg, { branch: null, result: skip(head, 'not configured') })
+  const branch = strFlag(flags.branch) ?? gitLine(io.git, ['rev-parse', '--abbrev-ref', 'HEAD'])
   const result = await resolvePreview({ cfg: cfg.qa, sha: head, branch, secret: io.secret }, io)
-  if (result.skipped) io.writeJson(RESULT_FILE, skippedResult({ branch, sha: head, reason: result.reason, qa: cfg.qa }))
-  return io.emit(result)
+  return result.skipped ? emitSkip(io, cfg, { branch, result }) : io.emit(result)
 }
 
 const USAGE = 'usage: node scripts/forge-qa.mjs <config|resolve> [--cwd <dir>] [--sha <40hex>] [--branch <b>]'
+
+// writeJson → null on success, else the error code. On failure the stale file is removed, so a
+// previous "ran" result can never stand in for this run.
+function makeJsonWriter(cwd, scrub, fs, err) {
+  return (rel, obj) => {
+    const file = path.join(cwd, rel)
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, `${JSON.stringify(scrubDeep(obj, scrub), null, 2)}
+`)
+      return null
+    } catch (e) {
+      err(scrub(`forge-qa: could not write ${rel}: ${e?.message ?? e}
+`))
+      try { fs.rmSync(file, { force: true }) } catch (re) { err(scrub(`forge-qa: could not remove stale ${rel}: ${re?.message ?? re}
+`)) }
+      return typeof e?.code === 'string' && e.code ? e.code : 'EUNKNOWN'
+    }
+  }
+}
 
 // main(argv, deps) → exit code. deps defaults to the real git/gh/fetch/fs/clock; tests pass fakes.
 export async function main(argv, deps = {}) {
   const [cmd, ...rest] = argv
   const flags = parseFlags(rest)
-  const cwd = path.resolve(typeof flags.cwd === 'string' ? flags.cwd : process.cwd())
+  const cwd = path.resolve(strFlag(flags.cwd) ?? process.cwd())
   const env = deps.env ?? process.env
-  const secret = env.VERCEL_AUTOMATION_BYPASS_SECRET ?? ''
+  const secret = String(env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '').trim() // trimmed once: sent and scrubbed as-is
   const scrub = makeScrubber(secret)
   const out = deps.stdout ?? ((s) => process.stdout.write(s))
   const err = deps.stderr ?? ((s) => process.stderr.write(s))
@@ -459,27 +591,23 @@ export async function main(argv, deps = {}) {
     fetch: deps.fetch ?? globalThis.fetch,
     now: deps.now ?? Date.now,
     sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
-    emit: (obj) => { out(`${JSON.stringify(scrubDeep(obj, scrub))}\n`); return 0 },
-    writeJson: (rel, obj) => {
-      const file = path.join(cwd, rel)
-      try {
-        mkdirSync(path.dirname(file), { recursive: true })
-        writeFileSync(file, `${JSON.stringify(scrubDeep(obj, scrub), null, 2)}\n`)
-      } catch (e) {
-        err(scrub(`forge-qa: could not write ${rel}: ${e?.message ?? e}\n`))
-      }
-    },
+    emit: (obj) => { out(`${JSON.stringify(scrubDeep(obj, scrub))}
+`); return 0 },
+    writeJson: makeJsonWriter(cwd, scrub, { mkdirSync, writeFileSync, rmSync, ...deps.fs }, err),
   }
   const cfg = readQaConfig(readForgeJson(cwd))
   try {
     if (cmd === 'config') return io.emit(cfg)
     if (cmd === 'resolve') return await cmdResolve(flags, cfg, io)
   } catch (e) {
-    // config/resolve report and never block: an unexpected error is a skip with its reason.
-    err(scrub(`forge-qa: ${cmd} failed: ${e?.stack ?? e}\n`))
-    return io.emit(skip(typeof flags.sha === 'string' ? flags.sha : null, `forge-qa ${cmd} failed: ${e?.message ?? e}`))
+    // config/resolve report and never block: an unexpected error is a skip with its reason,
+    // and (when enabled) it overwrites any stale qa.result.json like every other skip.
+    err(scrub(`forge-qa: ${cmd} failed: ${e?.stack ?? e}
+`))
+    return emitSkip(io, cfg, { branch: strFlag(flags.branch), result: skip(strFlag(flags.sha), `forge-qa ${cmd} failed: ${e?.message ?? e}`) })
   }
-  err(`${USAGE}\n`)
+  err(`${USAGE}
+`)
   return 2
 }
 
