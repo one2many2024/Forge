@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.7.0
+
+- **New: `ui-reviewer`, an eighth bundled Claude reviewer.** A static code reviewer for UI
+  changes: accessibility (WCAG 2.2 AA at code level), responsive/mobile, and loading/empty/error
+  states, always; RTL (logical properties, `dir`, mirrored icons, bidi isolation) only when
+  `HAS_RTL=1`; hard-coded user-facing strings only when `HAS_I18N=1`. It cannot see rendered
+  pixels, so it flags code-level causes only. It runs when `TOUCHES_UI=1` on a non-trivial diff,
+  in both build and ship.
+  - **Scope signals:** `scripts/forge-scope.sh` now computes `TOUCHES_UI` from the changed files
+    (components, app page/layout/loading/error/not-found files, `*.css`/`*.scss`, `tailwind.config.*`,
+    any `*.tsx`/`*.jsx` outside an `api/` path), so the scope agent copies it instead of judging
+    it. It also prints two repo signals, `HAS_RTL` and `HAS_I18N`, detected from tracked files
+    only (never `node_modules`, docs, tests, fixtures or stories). `.a5c/forge.json` →
+    `"ui": { "rtl": true|false, "i18n": true|false }` overrides detection. `TOUCHES_UI` still
+    gates the slow gate.
+- **Bundled agents are called as `forge:<name>`.** `workflows/forge-auto.js` passes
+  `agentType: 'forge:<name>'` for every bundled reviewer, and build PHASE B launches them the same
+  way, so a user or project agent with the same name no longer replaces Forge's. If the namespaced
+  type is unavailable the run logs it and falls back once to the default subagent with the same
+  lens; a review is never skipped. New `scripts/forge-agents-check.mjs` runs at the start of every
+  build and ship and prints one ⚠️ line, with the path, per same-named user or project agent. It
+  always exits 0.
+- **New: destructive-command guard.** `hooks/hooks.json` registers a `PreToolUse` hook on the Bash
+  tool that runs `scripts/forge-guard.mjs`. **It runs in every Claude Code session where Forge is
+  installed, not just Forge runs.**
+  - **allow prints nothing** and exits 0, so the user's normal permission prompt still applies: the
+    guard never auto-approves a command. ask and deny print the documented `hookSpecificOutput`
+    JSON with the rule id in the reason.
+  - **Off switches:** `FORGE_GUARD=off` in the environment, or `"guard": false` in
+    `.a5c/forge.json`. A `FORGE_GUARD=off` written inside a command never disables it.
+  - **Fail-open:** any error in the hook allows the command and prints one stderr line,
+    `forge-guard: error, allowed: <message>`.
+  - **Rules:** the spec's table (recursive `rm` inside/at/outside the repo, force push to
+    `main`/`master`, `git reset --hard`, `git clean -f`, destructive SQL through a SQL executor,
+    `supabase db reset`, `vercel --prod`/`promote`/`rm`/`remove`), plus hardening rows: a force
+    push with no target is judged by the current branch (ask when it can't be read); `--mirror`
+    is denied; `--all` is denied with force; deleting `main`/`master` is denied;
+    `vercel --target production` is denied; `npx`, `bunx`, `pnpm dlx`, `pnpm exec`, `yarn dlx`
+    and `npm exec` prefixes are stripped. Recursive `rm` without `-f` follows the same rules as
+    `rm -rf`; `git-discard-worktree` (`git checkout -- <paths>`, `git checkout .`, worktree
+    `git restore`), `find-delete-outside` and `xargs-rm` ask. A shell reading its script from a
+    pipe whose source is not a literal `echo`/`printf` asks (`shell-stdin`). Windows paths
+    (`C:\…`, `/c/…`, `%USERPROFILE%`, case-only differences) are handled.
+  - **Unattended runs:** `commands/ship.md` owns the marker. Before the Workflow it runs
+    `forge-guard.mjs --mark-unattended`, which writes `.a5c/forge/unattended` (git-ignored); after
+    the Workflow, on every outcome, it runs `--clear-unattended <run id>`, which removes only its
+    own run's marker. While the marker's mtime is under 6 hours old every ask becomes a deny.
+    `forge-auto.js` has no marker step.
+  - **Limits, documented in the README:** it is a net for common destructive commands, not a
+    sandbox. It sees the Bash tool only, fails open, can be switched off, and does not see shell
+    functions, aliases, other runners or SQL read from files.
+  - The guard is split into `forge-guard.mjs` (hook runner and marker CLI) and three modules it
+    imports: `forge-guard-lex.mjs` (lexer and keyword prefilter), `forge-guard-paths.mjs` (prefix
+    stripping and path resolution) and `forge-guard-rules.mjs` (per-command rules).
+- **New: product challenge (build only).** Build PHASE A now classifies the task as
+  `taskKind: feature | fix | refactor | docs | chore` and lists a feature's new user-facing
+  surfaces. For a feature with at least one, step 5b runs a fresh subagent that did not write the
+  plan; it returns at most 5 points (right problem, simpler version, riskiest assumption) before
+  the requirements freeze. It never blocks, and when it doesn't run it prints
+  `Product challenge skipped: <reason>`. It is never part of `/forge:ship`. gstack's own
+  evaluations found no measured gain from plan reviews; this ships as an unmeasured aid that is
+  easy to turn off (`FORGE_PRODUCT_CHALLENGE=off`).
+- **Docs:** README gains `## Configuration` (the `.a5c/forge.json` keys `acceptanceGlob`, `ui.rtl`,
+  `ui.i18n`, `guard`; the env vars `FORGE_CODEX`, `FORGE_GUARD`, `FORGE_PRODUCT_CHALLENGE`; the
+  scope flags and signals) and `## Destructive-command guard`; `/forge:help` gains the guard,
+  product challenge and configuration sections.
+- **Tests:** 569 in all (78 in 0.6.0). New: `forge-scope`, `ui-reviewer`, `forge-agents-check`,
+  `forge-auto-fallback`, the guard suites (`forge-guard`, `-parse`, `-bypasses`, `-arc`),
+  `product-challenge` and `version-docs`.
+
 ## 0.6.0
 
 - **New: evidence-backed PRs.** Every Forge PR now has an Evidence section that pairs each

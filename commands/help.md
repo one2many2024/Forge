@@ -85,6 +85,62 @@ a CLI error or timeout, and every run says which backend it used. Prerequisites:
 logged in with a ChatGPT plan (Free included) or an API key, **or** an `OPENAI_API_KEY` from an
 OpenAI account with API billing. Usage bills **your own OpenAI/ChatGPT account**, not Claude.
 
+## Review agents
+Forge bundles eight Claude reviewers plus `codex-reviewer` (the cross-model forwarder) and calls
+each one by its plugin-namespaced name, `forge:<name>`, so a user or project agent with the same
+name never replaces Forge's. Every build and ship run starts with `forge-agents-check.mjs`, which
+prints one ⚠️ line (with the path) per same-named agent. `ui-reviewer` joins the battery when
+`TOUCHES_UI=1` on a non-trivial diff: accessibility, responsive/mobile and loading/empty/error
+states always; RTL checks only when `HAS_RTL=1`; hard-coded strings only when `HAS_I18N=1`. It
+reads code, not rendered pixels.
+
+## Destructive-command guard (every session)
+**The guard runs in every Claude Code session where Forge is installed, not just Forge runs.** A
+`PreToolUse` hook on the Bash tool (`scripts/forge-guard.mjs`) classifies each command:
+- **allow prints nothing**, so your normal permission prompt still applies; the guard never
+  auto-approves.
+- **ask** — `git reset --hard`, `git clean -f`, `supabase db reset` (local), recursive `rm` of the
+  repo root or `.git`, `git-discard-worktree` (`git checkout -- <paths>`, `git checkout .`,
+  worktree-touching `git restore`), `find-delete-outside` (`find … -delete` from outside the
+  repo), `xargs-rm` (`xargs … rm`), and anything it cannot parse safely.
+- **deny** — recursive `rm` (`-rf`, and `-r` / `--recursive` without `-f` too) of `/`, `~`,
+  `$HOME`, `..` or anything outside the repo; force pushes, `--mirror` and deletes of
+  `main`/`master`; destructive SQL through `psql`/`mysql`/`sqlite3`/`supabase db execute`/`prisma db
+  execute`; `supabase db reset --linked`/`--db-url`; `vercel --prod`, `--target production`,
+  `promote`, `rm`, `remove`.
+- **Off switches:** `FORGE_GUARD=off` in the environment, or `"guard": false` in `.a5c/forge.json`.
+- **Unattended:** `commands/ship.md` owns the marker `.a5c/forge/unattended`: it writes it before
+  the Workflow and clears it after, on every outcome. While the marker is under 6 hours old every
+  ask becomes a deny.
+- **Fail-open:** an error in the hook allows the command, with one stderr line.
+- It is a net, not a sandbox: Bash tool only, no shell functions or aliases, no SQL read from
+  files. The full rules table is in the README.
+
+## Product challenge (build only)
+`/forge:build` classifies every task as `taskKind: feature | fix | refactor | docs | chore`. For a
+`feature` that adds a new user-facing surface, a fresh subagent challenges the plan in at most 5
+points (right problem? simpler version? riskiest assumption?) before the requirements freeze. It
+never blocks; otherwise you see `Product challenge skipped: <reason>`. Turn it off with
+`FORGE_PRODUCT_CHALLENGE=off`. It is never part of `/forge:ship`.
+
+## Configuration
+`.a5c/forge.json` (all keys optional):
+| Key | Effect |
+|---|---|
+| `acceptanceGlob` | where the acceptance spec is read from at freeze |
+| `ui.rtl` / `ui.i18n` | `true`/`false` forces the `HAS_RTL` / `HAS_I18N` repo signal |
+| `guard` | `"guard": false` turns the guard off for this repo |
+
+| Env var | Effect |
+|---|---|
+| `FORGE_CODEX` | cross-model lens backend (`auto`/`cli`/`api`/`off`) |
+| `FORGE_GUARD` | `off` turns the guard off |
+| `FORGE_PRODUCT_CHALLENGE` | `off` skips the product challenge |
+
+`scripts/forge-scope.sh` prints the diff flags `TOUCHES_DB` / `TOUCHES_API` / `TOUCHES_AUTH` /
+`TOUCHES_PERF` / `TOUCHES_UI` and the repo signals `HAS_RTL` / `HAS_I18N` (tracked files only,
+never `node_modules`).
+
 ## Prerequisite
 `build` needs the **babysitter** plugin (`claude plugin install --scope user
 babysitter@a5c.ai`, then restart). `ship` needs the `Workflow` tool available in the session.

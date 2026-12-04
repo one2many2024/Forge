@@ -42,7 +42,16 @@ builds. Use **ship** when it's well-scoped and you want to walk away and review 
   imports so the plan *extends* what's there instead of duplicating it, and flags where the
   task's stated assumptions are wrong.
 - Picks a **process shape** (flat phase-list for well-defined work; a hypotheses tree when the
-  first step is "investigate").
+  first step is "investigate") and classifies the task as `taskKind: feature | fix | refactor |
+  docs | chore`, listing the new user-facing surfaces (route, page, table, agent, command,
+  setting) of a feature.
+- **Product challenge (build only, optional).** For a `taskKind: feature` that adds at least one
+  new user-facing surface, a fresh subagent that did not write the plan asks: is this the right
+  problem, is there a simpler version with the same user value, and what is the riskiest
+  assumption. It returns at most 5 points, shown next to the cross-model plan challenge and
+  before the requirements freeze, so accepted points become plan additions. It never blocks and
+  never auto-approves; otherwise it prints `Product challenge skipped: <reason>`. Turn it off
+  with `FORGE_PRODUCT_CHALLENGE=off`. It is never part of `/forge:ship`.
 - Authors the work with **drift-resistant prompts** (specs read at run time, not paraphrased) and
   tests ordered *before* implementation.
 - **Freezes the requirements** to `.a5c/forge/requirements.json` before any work starts (see
@@ -55,8 +64,10 @@ builds. Use **ship** when it's well-scoped and you want to walk away and review 
 - **Token-conscious parallel pre-commit review battery** — scoped to the changed-file set via
   `scripts/forge-scope.sh`. Always runs `code-reviewer`, `security-reviewer`, `typescript-reviewer`,
   `silent-failure-hunter`, `refactor-cleaner`; adds `performance-optimizer` + `database-reviewer` (DB / RLS / API-security)
-  only when the touched files warrant it, plus the optional **cross-model lens** (`codex-reviewer`)
-  on non-trivial diffs. That makes seven Claude reviewers plus an optional OpenAI second opinion.
+  only when the touched files warrant it, `ui-reviewer` when `TOUCHES_UI=1` on a non-trivial diff
+  (with the `HAS_RTL` / `HAS_I18N` repo signals in its prompt), plus the optional **cross-model
+  lens** (`codex-reviewer`) on non-trivial diffs. That makes eight Claude reviewers plus an
+  optional OpenAI second opinion. Every bundled reviewer is launched as `forge:<name>`.
   Every CRITICAL/HIGH/MEDIUM is resolved; false positives are refuted with evidence.
 - **build** pauses at the design-gate and final sign-off (never auto-approved); **ship** does not.
 - **Full gate** (fix failures — including pre-existing — before proceeding): unit → build → lint →
@@ -307,6 +318,40 @@ the session's cwd, including Windows forms (`C:\…`, `/c/…`, `%USERPROFILE%`;
 Hook contract: [hooks](https://code.claude.com/docs/en/hooks) and
 [plugins reference](https://code.claude.com/docs/en/plugins-reference)
 (`https://code.claude.com/docs/en/hooks`, `https://code.claude.com/docs/en/plugins-reference`).
+
+## Configuration
+
+Per-repo settings live in `.a5c/forge.json` (optional; every key is optional):
+
+| Key | Effect |
+|---|---|
+| `acceptanceGlob` | where `forge-evidence.mjs freeze` looks for the acceptance spec (default `acceptance/*.acceptance.json`) |
+| `ui.rtl` | `true` / `false` forces the `HAS_RTL` repo signal; absent or non-boolean means detection |
+| `ui.i18n` | `true` / `false` forces the `HAS_I18N` repo signal; absent or non-boolean means detection |
+| `guard` | `"guard": false` turns the destructive-command guard off for this repo (strict boolean) |
+
+Example: `{ "ui": { "rtl": true, "i18n": false }, "guard": false }`.
+
+| Environment variable | Effect |
+|---|---|
+| `FORGE_CODEX` | `auto` (default) / `cli` / `api` / `off` — the cross-model lens backend |
+| `FORGE_GUARD` | `FORGE_GUARD=off` turns the guard off in every session that inherits it |
+| `FORGE_PRODUCT_CHALLENGE` | `FORGE_PRODUCT_CHALLENGE=off` skips the build-only product challenge |
+
+Scope flags and signals printed by `scripts/forge-scope.sh`:
+
+| Name | Kind | Set when | Gates |
+|---|---|---|---|
+| `TOUCHES_DB` | diff flag | `migrations/`, `*.sql` or `supabase/` changes | `database-reviewer` (and turns on `TOUCHES_PERF`) |
+| `TOUCHES_API` | diff flag | API route handlers change (`/api/`, `routes/`, `route.ts`) | `database-reviewer`, the slow gate (and turns on `TOUCHES_PERF`) |
+| `TOUCHES_AUTH` | diff flag | auth, RLS, middleware, proxy, RBAC or permission files change | `database-reviewer` |
+| `TOUCHES_PERF` | diff flag | DB/API changes, `*.tsx`/`*.jsx`, or query/repository/worker/queue/batch/cron/cache files | `performance-optimizer` |
+| `TOUCHES_UI` | diff flag | `components/`, `app/**` page/layout/loading/error/not-found, `*.css`/`*.scss`, `tailwind.config.*`, or any `*.tsx`/`*.jsx` outside an `api/` path | `ui-reviewer`, the slow gate (build/e2e) |
+| `HAS_RTL` | repo signal | tracked source sets `dir` to rtl, configures an `he`/`ar`/`fa`/`ur` locale, uses Tailwind `rtl:` variants, or ships such a locale file; override `ui.rtl` | RTL checks in `ui-reviewer` |
+| `HAS_I18N` | repo signal | a `package.json` depends on `next-intl`, `i18next`, `react-i18next`, `react-intl` or `@lingui/*`, or the repo has a `messages/` or `locales/` directory; override `ui.i18n` | i18n checks in `ui-reviewer` |
+
+Repo signals describe the repo, not the diff. They read tracked files only (`git ls-files` /
+`git grep`), never `node_modules`, docs, tests, fixtures or stories.
 
 ## Helper scripts
 
