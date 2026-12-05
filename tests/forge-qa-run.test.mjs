@@ -479,7 +479,7 @@ test('R11: a first-party finding carries the preview origin and is not third-par
   assert.equal(f.route, '/')
   assert.equal(f.viewport, 'desktop')
   assert.equal(f.id, 'root-desktop-1')
-  assert.match(f.signature ?? r.result.rows[0].findings[0].signature, /^console-error\|https:\/\/myapp-1hlb29aad-acme\.vercel\.app\|TypeError: x is undefined$/)
+  assert.match(f.signature ?? r.result.rows[0].findings[0].signature, /^console-error\|https:\/\/myapp-1hlb29aad-acme\.vercel\.app\|TypeError: x is undefined\|\/\|desktop$/)
 })
 
 test('R11: ignore (origin, /regex/, substring) and ignoreRequests drop findings and count them', async () => {
@@ -549,7 +549,8 @@ test('R6: rows with findings always get a screenshot, clean rows past maxScreens
 })
 
 // ── R11: refute ─────────────────────────────────────────────────────────────
-const FINDING_SIG = `console-error|${PREVIEW}|boom`
+// Owner amendment A4: the signature is type|origin|message|route|viewport.
+const FINDING_SIG = `console-error|${PREVIEW}|boom|/|desktop`
 function priorResult(extra = {}) {
   return {
     schema: 1, status: 'ran', reason: null, configured: true, branch: BRANCH, testedSha: SHA, url: PREVIEW,
@@ -633,10 +634,10 @@ test('R11: refute accepts a file:line, a URL or an existing screenshot path and 
   }
 })
 
-test('R11: carryRefutations is immutable and marks findings whose signature (type+origin+message) was refuted', async () => {
+test('R11: carryRefutations is immutable and marks findings whose signature (type+origin+message+route+viewport) was refuted', async () => {
   const { carryRefutations } = await qaMod()
   const fresh = priorResult()
-  fresh.rows[0].findings.push({ ...fresh.rows[0].findings[0], id: 'root-desktop-2', signature: `console-error|${PREVIEW}|different`, message: 'different' })
+  fresh.rows[0].findings.push({ ...fresh.rows[0].findings[0], id: 'root-desktop-2', signature: `console-error|${PREVIEW}|different|/|desktop`, message: 'different' })
   const snapshot = structuredClone(fresh)
   const prev = [{ signature: FINDING_SIG, reason: 'noise', evidence: 'src/a.ts:1', votes: '2/3' }]
   const next = carryRefutations(fresh, prev)
@@ -665,6 +666,51 @@ test('R11: a re-run carries a refutation over by signature; a different message 
   assert.deepEqual(r.out.findings.map((f) => f.message), ['a brand new error'], 'stdout lists only unrefuted failing findings')
   assert.equal(r.result.counts.refuted, 1)
   assert.equal(r.result.refutations.length, 1, 'the refutation is kept in the new file')
+})
+
+// ── A4: the signature includes route and viewport ───────────────────────────
+test('A4: findingSignature is type|origin|message|route|viewport', async () => {
+  const { findingSignature } = await qaMod()
+  const f = { type: 'console-error', origin: PREVIEW, message: 'boom  at https://x.example/a.js?v=1', route: '/settings', viewport: 'mobile' }
+  assert.equal(findingSignature(f), `console-error|${PREVIEW}|boom at https://x.example/a.js|/settings|mobile`)
+  assert.notEqual(findingSignature(f), findingSignature({ ...f, route: '/' }))
+  assert.notEqual(findingSignature(f), findingSignature({ ...f, viewport: 'desktop' }))
+})
+
+test('A4: refuting one occurrence does not carry over to the same error on another route or viewport', async () => {
+  const prior = priorResult({
+    refutations: [{ signature: FINDING_SIG, reason: 'benign', evidence: 'src/app/settings/page.tsx:2', votes: '2/3' }],
+  })
+  const boom = { status: 200, console: [{ text: 'boom', url: `${PREVIEW}/a.js` }] }
+  const r = await runCli({ prior, routes: ['/', '/b'], qa: { viewports: ['desktop', 'mobile'] }, pages: { '/': boom, '/b': boom } })
+  const byRow = Object.fromEntries(r.result.rows.map((row) => [`${row.route}×${row.viewport}`, row.findings]))
+  assert.deepEqual(Object.keys(byRow).sort(), ['/b×desktop', '/b×mobile', '/×desktop', '/×mobile'])
+  for (const findings of Object.values(byRow)) assert.equal(findings.length, 1)
+  assert.equal(byRow['/×desktop'][0].refuted.reason, 'benign', 'the refuted occurrence stays refuted')
+  for (const k of ['/×mobile', '/b×desktop', '/b×mobile']) assert.ok(!byRow[k][0].refuted, `${k} is not refuted`)
+  assert.equal(r.result.counts.refuted, 1)
+  assert.deepEqual(r.out.findings.map((f) => `${f.route}×${f.viewport}`).sort(), ['/b×desktop', '/b×mobile', '/×mobile'])
+})
+
+test('A4: applyRefutation records a route+viewport signature, and carryRefutations clears only that row', async () => {
+  const { applyRefutation, carryRefutations } = await qaMod()
+  const f = (route, viewport, i) => ({
+    id: `${route === '/' ? 'root' : 'b'}-${viewport}-${i}`, type: 'console-error', severity: 'MEDIUM', origin: PREVIEW,
+    thirdParty: false, message: 'boom', selector: null, screenshot: null,
+  })
+  const two = priorResult({
+    rows: [
+      { route: '/', viewport: 'desktop', httpStatus: 200, screenshot: null, findings: [f('/', 'desktop', 1)] },
+      { route: '/b', viewport: 'desktop', httpStatus: 200, screenshot: null, findings: [f('/b', 'desktop', 1)] },
+    ],
+  })
+  const refuted = applyRefutation(two, { id: 'root-desktop-1', reason: 'noise', evidence: 'src/a.ts:1', votes: '2/3' })
+  assert.deepEqual(refuted.refutations.map((x) => x.signature), [FINDING_SIG])
+  assert.ok(refuted.rows[0].findings[0].refuted)
+  assert.ok(!refuted.rows[1].findings[0].refuted, 'the same error on /b is untouched')
+  const next = carryRefutations(two, refuted.refutations)
+  assert.ok(next.rows[0].findings[0].refuted)
+  assert.ok(!next.rows[1].findings[0].refuted, 'the refutation of / does not carry over to /b')
 })
 
 // ── R12: verify-head on a throwaway git repo ────────────────────────────────

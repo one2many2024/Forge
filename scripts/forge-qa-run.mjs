@@ -20,7 +20,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { makeScrubber, prSlug, routeSlug } from './forge-qa-config.mjs'
 import { collectRow } from './forge-qa-collect.mjs'
-import { RESOLVE_FILE, RESULT_FILE, carryRefutations, countFindings, isFindingFailing, skippedResult } from './forge-qa-findings.mjs'
+import { RESOLVE_FILE, RESULT_FILE, carryRefutations, countFindings, findingSignature, isFindingFailing, skippedResult } from './forge-qa-findings.mjs'
 import { usableWebUrl } from './forge-qa-resolve.mjs'
 
 const BYPASS_HEADER = 'x-vercel-protection-bypass'
@@ -162,7 +162,9 @@ async function visitRoute(ctx, context, { route, viewport, first }) {
     if (deps.now() > ctx.deadline) throw new RunSkip(`run timed out after ${input.qa.runTimeoutSeconds}s`)
     const slug = ctx.slugs.get(route)
     const shot = await takeScreenshot(ctx, page, { row, rel: `${ctx.shotsDir}/${slug}-${viewport}.png`, label: `${route} × ${viewport}` })
-    const findings = row.findings.map((f, i) => ({ id: `${slug}-${viewport}-${i + 1}`, ...f, screenshot: shot.screenshot }))
+    const findings = row.findings.map((f, i) => ({
+      id: `${slug}-${viewport}-${i + 1}`, ...f, signature: findingSignature({ ...f, route, viewport }), screenshot: shot.screenshot,
+    }))
     return { route, viewport, httpStatus: row.httpStatus, ...shot, findings, ignored: row.ignored }
   } finally {
     await page.close().catch((e) => ctx.log(`forge-qa: page close failed: ${e?.message ?? e}`))

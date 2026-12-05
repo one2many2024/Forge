@@ -21,10 +21,16 @@ export function normaliseMessage(message) {
   return String(message ?? '').replace(URL_QUERY_RE, '$1').replace(/\s+/g, ' ').trim().slice(0, MAX_SIGNATURE_MESSAGE)
 }
 
-// findingSignature(f) → "type|origin|message". The identity a refutation is carried over by.
+// findingSignature(f) → "type|origin|message|route|viewport". The identity a refutation is
+// carried over by (owner amendment A4): refuting one occurrence never clears the same error on
+// another route or viewport. A finding inside a row takes route and viewport from its row.
 export function findingSignature(f) {
-  return `${f?.type ?? ''}|${f?.origin ?? ''}|${normaliseMessage(f?.message)}`
+  return `${f?.type ?? ''}|${f?.origin ?? ''}|${normaliseMessage(f?.message)}|${f?.route ?? ''}|${f?.viewport ?? ''}`
 }
+
+// The signature of a finding as it sits in a result row: always recomputed from the row's route
+// and viewport, so a stored signature cannot widen what a refutation matches.
+const rowSignature = (f, row) => findingSignature({ ...f, route: row?.route, viewport: row?.viewport })
 
 // A finding fails its row unless refuted, and a third-party one only in strict mode.
 export function isFindingFailing(f, strict) {
@@ -132,7 +138,7 @@ export function escapeRe(s) {
 
 const mapFindings = (result, fn) => ({
   ...result,
-  rows: (result.rows ?? []).map((row) => ({ ...row, findings: (row.findings ?? []).map(fn) })),
+  rows: (result.rows ?? []).map((row) => ({ ...row, findings: (row.findings ?? []).map((f) => fn(f, row)) })),
 })
 
 const mergeRefutations = (list, entry) => [...list.filter((r) => r.signature !== entry.signature), entry]
@@ -145,9 +151,9 @@ const withCounts = (result) => ({
 // applyRefutation(result, { id, reason, evidence, votes }) → a new result with the finding
 // marked refuted and the refutation recorded by signature, or null when no finding has that id.
 export function applyRefutation(result, { id, reason, evidence, votes }) {
-  const target = (result.rows ?? []).flatMap((r) => r.findings ?? []).find((f) => f.id === id)
-  if (!target) return null
-  const signature = target.signature ?? findingSignature(target)
+  const row = (result.rows ?? []).find((r) => (r.findings ?? []).some((f) => f.id === id))
+  if (!row) return null
+  const signature = rowSignature(row.findings.find((f) => f.id === id), row)
   const refuted = { reason, evidence, votes }
   const next = mapFindings(result, (f) => (f.id === id ? { ...f, refuted } : f))
   const prior = Array.isArray(result.refutations) ? result.refutations : []
@@ -159,8 +165,8 @@ export function applyRefutation(result, { id, reason, evidence, votes }) {
 export function carryRefutations(newResult, prevRefutations) {
   const prev = validRefutations(prevRefutations)
   const bySig = new Map(prev.map((r) => [r.signature, r]))
-  const next = mapFindings(newResult, (f) => {
-    const r = f.refuted ? null : bySig.get(f.signature ?? findingSignature(f))
+  const next = mapFindings(newResult, (f, row) => {
+    const r = f.refuted ? null : bySig.get(rowSignature(f, row))
     return r ? { ...f, refuted: { reason: r.reason, evidence: r.evidence, votes: r.votes } } : f
   })
   const own = Array.isArray(newResult.refutations) ? newResult.refutations : []

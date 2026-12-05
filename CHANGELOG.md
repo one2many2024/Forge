@@ -50,7 +50,9 @@
   a majority `--votes k/n`; the arc passes reason and evidence through `refute --input <file>` so
   skeptic text never reaches a shell. A refuted row renders `✅ pass · n refuted: <reasons>`,
   never a plain pass, and the PR body gains a "Refuted QA findings" list. A refuted finding that
-  comes back on the re-run with the same signature (type + origin + message) stays refuted.
+  comes back on the re-run with the same signature (type + origin + message + route + viewport,
+  owner amendment A4) stays refuted; refuting one occurrence never clears the same error on
+  another route or viewport.
   Findings from another origin are third-party, LOW, and fail a row only with
   `qa.strictThirdParty`; `qa.ignore` drops findings by origin, `/regex/` or text.
 - **`verify-head`.** `forge-qa.mjs verify-head --tested <sha>` gates ready: the tested SHA must be

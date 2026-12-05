@@ -78,7 +78,8 @@ QA off both flows keep the 0.7.0 order.
 - **`VERCEL_AUTOMATION_BYPASS_SECRET`:** environment only (never argv, never on disk), sent only
   to the exact preview origin, scrubbed from all output; tracing, video and HAR stay off.
 - **Refutations:** only the Verify step can refute a finding (`forge-qa.mjs refute`, evidence +
-  majority votes); a refuted row shows `✅ pass · n refuted`. Third-party findings are LOW and do
+  majority votes); a refuted row shows `✅ pass · n refuted`. A refutation carries over a re-run
+  only for the same type, origin, message, route and viewport. Third-party findings are LOW and do
   not fail a row unless `strictThirdParty`.
 - **Screenshots** are committed under `docs/pr/<branch-slug>/qa/` and can show app data; the
   scrubber does not touch images.

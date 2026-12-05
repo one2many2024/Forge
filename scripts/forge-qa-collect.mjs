@@ -6,8 +6,6 @@
 // Imported by forge-qa-run.mjs. Dependency-free; `page` is a Playwright Page (or a fake in
 // tests). Nothing runs on import.
 
-import { findingSignature } from './forge-qa-findings.mjs'
-
 const MAX_RTL_FINDINGS = 10
 const REGEX_ENTRY_RE = /^\/(.+)\/([a-z]*)$/
 const ORIGIN_ENTRY_RE = /^https?:\/\/[^/]+$/i
@@ -187,8 +185,8 @@ async function probePage(page, { url, scrub, log }) {
 }
 
 // collectRow(page, { url, previewOrigin, qa, scrub, log, idleTimeoutMs }) → { httpStatus,
-// offOrigin, pageHeight, findings: [{ signature, type, severity, origin, thirdParty, message,
-// selector }], ignored }.
+// offOrigin, pageHeight, findings: [{ type, severity, origin, thirdParty, message, selector }],
+// ignored }. The signature needs the route and viewport, so forge-qa-run.mjs adds it.
 export async function collectRow(page, { url, previewOrigin, qa, scrub, log, idleTimeoutMs }) {
   const ev = attachCollectors(page)
   const nav = await navigate(page, url)
@@ -208,7 +206,7 @@ export async function collectRow(page, { url, previewOrigin, qa, scrub, log, idl
     if (dropped) { ignored++; continue }
     const thirdParty = f.origin !== previewOrigin
     const kept = { type: f.type, severity: severityOf(f, thirdParty), origin: f.origin, thirdParty, message: scrub(f.message), selector: f.selector ?? null }
-    findings.push({ signature: findingSignature(kept), ...kept })
+    findings.push(kept)
   }
   const height = Number(probed.probe?.height)
   return { httpStatus: doc.status, offOrigin: doc.offOrigin, pageHeight: Number.isFinite(height) ? height : null, findings, ignored }

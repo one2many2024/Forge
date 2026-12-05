@@ -741,7 +741,7 @@ const qaResolvePrompt = (ctx, n) => qaForward(ctx, `resolve${n ? ', after the fi
 const qaRunPrompt = (ctx, n, url, res) => qaForward(ctx, 'run', `routes --base ${baseBranch} --out .a5c/forge/qa.routes.json\`, then ` +
   `\`${QA_RUNNER} run --url ${url} --routes-file .a5c/forge/qa.routes.json --sha ${res.sha}${res.source ? ` --source ${res.source}` : ''}${qaBranchFlag(ctx)}`,
   'status, reason, testedSha, rows and findings', ` run requires --sha, always exits 0 and prints ONE JSON line. Commit nothing.` +
-  (n ? ' Earlier refutations carry over by signature (type + origin + message).' : ''))
+  (n ? ' Earlier refutations carry over by signature (type + origin + message + route + viewport).' : ''))
 const qaSkepticPrompt = (ctx, f, i) => `${ctx.onBranch}Adversarially check this Preview QA finding — try to DISPROVE it: open the ` +
   `screenshot, reproduce it on the preview, and cite file:line, an http(s) URL or the screenshot path as evidence (a "not ` +
   `real" vote without one counts as real). The browser observed it, so default real=true if uncertain.\n${qaUntrusted([f])}\n` +
