@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -25,13 +27,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - run: npm i --no-save --no-package-lock playwright@1.58
+      - run: npm i --no-save --no-package-lock playwright@1.58.2
       - run: npx playwright install --with-deps chromium
       - run: node -p "'playwright ' + require('playwright/package.json').version"
-      # A skip is not a pass: fail the job if either file skipped instead of running.
+      # A skip is not a pass: fail the job if either file skipped instead of running, if a test
+      # was left todo, or if nothing passed at all.
       - run: node --test --test-reporter=tap tests/forge-qa-integration.test.mjs tests/forge-qa-integration-lna.test.mjs | tee qa.tap
         shell: bash
       - run: grep -qx '# skipped 0' qa.tap
+      - run: grep -qx '# todo 0' qa.tap
+      - run: grep -Eqx '# pass [1-9][0-9]*' qa.tap

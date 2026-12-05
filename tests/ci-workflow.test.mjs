@@ -13,7 +13,7 @@
 //     every other test, which reads the file, failed with it).
 //   - Replaced `run: npm test` with `run: node --test tests/version-docs.test.mjs`: "A1: the test
 //     job runs npm test…" failed.
-//   - Dropped `--no-save` from the `npm i … playwright@1.58` step: "A1: browser-qa
+//   - Dropped `--no-save` from the `npm i … playwright@1.58.2` step: "A1: browser-qa
 //     installs Playwright without saving it…" failed.
 //   - Added `"dependencies": { "playwright": "1.58.2" }` to package.json: "A1: browser-qa installs
 //     Playwright without saving it…" failed.
@@ -22,6 +22,15 @@
 //   - Changed `contents: read` to `contents: write`: "A1: the workflow is read-only…" failed.
 //   - Deleted the `grep -qx '# skipped 0' qa.tap` step, and separately the `shell: bash` line:
 //     "A1: browser-qa installs Chromium and runs both integration files" failed each time.
+//   - Changed `playwright@1.58.2` to `playwright@1.58`, and separately to `playwright@^1.58.2`:
+//     "A1: browser-qa installs exactly playwright@1.58.2" failed each time.
+//   - Changed the first checkout's `persist-credentials: false` to `true`; deleted that line alone;
+//     and separately deleted the second checkout's whole `with:` block: "A1: every
+//     actions/checkout step sets persist-credentials: false" failed each time.
+//   - Deleted the `grep -Eqx '# pass [1-9][0-9]*' qa.tap` step; widened it to `'# pass [0-9]*'`
+//     (accepts 0); moved it before the `node --test` step; and separately deleted the
+//     `grep -qx '# todo 0' qa.tap` step: "A1: browser-qa requires a non-zero pass count and no
+//     todo…" failed each time.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
@@ -93,4 +102,55 @@ test('A1: browser-qa installs Chromium and runs both integration files', () => {
   assert.match(qa, /--test-reporter=tap .*\| tee qa\.tap$/)
   assert.match(b, /\| tee qa\.tap\n\s+shell: bash\n/, 'shell: bash gives pipefail, so a failing test fails the step')
   assert.ok(r.includes("grep -qx '# skipped 0' qa.tap"), JSON.stringify(r))
+})
+
+// Owner sign-off hardening (the three CI LOWs): an exact Playwright pin, no persisted checkout
+// token, and a browser-qa run that must have actually passed something.
+
+// Each `uses: actions/checkout@…` step: its own lines, from the `- uses:` line up to the next step
+// or the end of the job, comment lines dropped.
+function checkoutSteps(yml) {
+  const lines = yml.split('\n').filter((l) => !/^\s*#/.test(l))
+  const steps = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)- uses: actions\/checkout@/.exec(lines[i])
+    if (!m) continue
+    const indent = m[1].length
+    const body = [lines[i]]
+    for (let j = i + 1; j < lines.length; j++) {
+      const lead = /^(\s*)/.exec(lines[j])[1].length
+      if (lines[j].trim() === '' || lead <= indent) break
+      body.push(lines[j])
+    }
+    steps.push(body.join('\n'))
+  }
+  return steps
+}
+
+test('A1: browser-qa installs exactly playwright@1.58.2', () => {
+  const b = job(read(WORKFLOW), 'browser-qa')
+  const install = runs(b).filter((r) => /\bnpm (i|install)\b.*\bplaywright@/.test(r))
+  assert.equal(install.length, 1, JSON.stringify(runs(b)))
+  assert.match(install[0], /(?:^|\s)playwright@1\.58\.2(?:\s|$)/, `not an exact pin: ${install[0]}`)
+})
+
+test('A1: every actions/checkout step sets persist-credentials: false', () => {
+  const yml = read(WORKFLOW)
+  const uses = yml.split('\n').filter((l) => !/^\s*#/.test(l) && /uses: actions\/checkout@/.test(l)).length
+  const steps = checkoutSteps(yml)
+  assert.ok(steps.length >= 2, `expected a checkout in each job, found ${steps.length}`)
+  assert.equal(steps.length, uses, 'every checkout must be a `- uses:` step')
+  for (const s of steps) {
+    assert.match(s, /\n\s+with:\n(?:\s+.*\n)*?\s+persist-credentials: false(?:\n|$)/, `checkout keeps its token:\n${s}`)
+  }
+})
+
+test('A1: browser-qa requires a non-zero pass count and no todo, not only zero skips', () => {
+  const r = runs(job(read(WORKFLOW), 'browser-qa'))
+  assert.ok(r.includes("grep -Eqx '# pass [1-9][0-9]*' qa.tap"), `no non-zero pass check: ${JSON.stringify(r)}`)
+  assert.ok(r.includes("grep -qx '# todo 0' qa.tap"), `no todo check: ${JSON.stringify(r)}`)
+  const qa = r.findIndex((x) => x.startsWith('node --test '))
+  for (const check of ["grep -Eqx '# pass [1-9][0-9]*' qa.tap", "grep -qx '# todo 0' qa.tap"]) {
+    assert.ok(r.indexOf(check) > qa, `${check} must run after the test step`)
+  }
 })
