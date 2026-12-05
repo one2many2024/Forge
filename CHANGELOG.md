@@ -127,11 +127,13 @@
   job installs Playwright 1.58 + Chromium in CI only (`npm i --no-save`, so package.json keeps
   zero dependencies, X5) and runs both Playwright integration files, failing if either skips.
   It first runs on this PR's push.
-- **Tests:** `node --test` runs 896 tests (605 in 0.7.0): 889 pass, 7 skipped, 0 fail on
-  Windows. The 7 skips are the two Playwright integration files. New: `forge-qa-resolve`,
-  `forge-qa-run`, `forge-qa-table`, `forge-qa-integration`, `forge-qa-integration-lna`,
-  `forge-evidence-qa`, `forge-summary-qa`, `forge-auto-qa`, `build-qa`, `version-docs-qa`, and the
-  review follow-ups `forge-qa-resolve-review`, `forge-qa-run-review`, `forge-evidence-qa-review`,
+- **Tests:** `node --test` runs 911 tests (605 in 0.7.0): 904 pass, 7 skipped, 0 fail on
+  Windows and on Linux (WSL Ubuntu, Node 22). The 7 skips are the two Playwright integration
+  files, which CI's `browser-qa` job runs (7/7 pass live locally with Playwright 1.58.2). New:
+  `forge-qa-resolve`, `forge-qa-run`, `forge-qa-table`, `forge-qa-integration`,
+  `forge-qa-integration-lna`, `forge-evidence-qa`, `forge-summary-qa`, `forge-auto-qa`,
+  `build-qa`, `version-docs-qa`, `ci-workflow` (A1), and the review follow-ups
+  `forge-qa-resolve-review`, `forge-qa-run-review`, `forge-evidence-qa-review`,
   `forge-auto-qa-review` and `version-docs-qa-review` (which extracts every skip-reason literal
   from the scripts and the workflow and fails when the README, help or this entry misses one).
 - **Open items:**

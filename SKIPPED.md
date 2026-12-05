@@ -2,9 +2,10 @@
 
 Forge is a Claude Code plugin: Markdown commands, a Workflow script, a `PreToolUse` hook and
 dependency-free Node and Bash helpers. It has no Next.js app, no database, no browser UI and no
-build step. The one suite that exists, `npm test` (`node --test`, 896 tests: 889 pass, 7 skipped,
-0 fail), was run in full on Windows at the end of this branch; the authoritative run is on Linux
-(WSL Ubuntu). The 7 skips are the two Playwright integration files (see Open items). A skip is
+build step. The one suite that exists, `npm test` (`node --test`, 911 tests: 904 pass, 7 skipped,
+0 fail), was run in full on Windows and on Linux (WSL Ubuntu, Node 22) at the end of this branch;
+CI (`.github/workflows/ci.yml`) runs it on every pull request from this PR's push on. The 7 skips
+are the two Playwright integration files, which the CI job `browser-qa` runs (see Open items). A skip is
 not a pass; each entry below says why the suite cannot run here and what would change that.
 
 | Suite | Command | Why it is skipped | How to unblock |
