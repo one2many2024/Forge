@@ -118,6 +118,11 @@
   `[ "$VERCEL_ENV" != production ] && git diff --quiet "${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}" HEAD -- . ':(exclude)docs/pr/**' ':(exclude).a5c/**'`.
   Vercel: exit `0` skips the build, `1` builds. It runs in the Root Directory, so as written it is
   for a repo-root Root Directory; a monorepo uses `':(top)'` and `':(top,exclude)…'` pathspecs.
+- **CI (owner amendment A1).** New `.github/workflows/ci.yml`, read-only (`contents: read`), no
+  secrets: the `test` job runs `npm test` on pull requests and on pushes to main; the `browser-qa`
+  job installs Playwright 1.58 + Chromium in CI only (`npm i --no-save`, so package.json keeps
+  zero dependencies, X5) and runs both Playwright integration files, failing if either skips.
+  It first runs on this PR's push.
 - **Tests:** `node --test` runs 896 tests (605 in 0.7.0): 889 pass, 7 skipped, 0 fail on
   Windows. The 7 skips are the two Playwright integration files. New: `forge-qa-resolve`,
   `forge-qa-run`, `forge-qa-table`, `forge-qa-integration`, `forge-qa-integration-lna`,
@@ -134,8 +139,8 @@
     previews are not affected. `tests/forge-qa-integration-lna.test.mjs` runs the same checks
     with Local Network Access checks off for the test browser and passes 3/3 live with
     Playwright 1.58.2.
-  - Both integration files skip in Forge (Playwright is not a dependency), and there is no CI
-    (no `.github/workflows/`), so nothing runs them automatically.
+  - Both integration files skip locally (Playwright is not a dependency); the CI job
+    `browser-qa` runs them. Open until its first run is green.
 
 ## 0.7.0
 

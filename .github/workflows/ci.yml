@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm test
+
+  # The two Playwright integration files skip wherever Playwright cannot be resolved from the
+  # repo root (Forge has zero dependencies, X5). This job installs Playwright + Chromium in CI
+  # only: --no-save leaves package.json untouched, and the files resolve it from ./node_modules.
+  browser-qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm i --no-save --no-package-lock playwright@1.58
+      - run: npx playwright install --with-deps chromium
+      - run: node -p "'playwright ' + require('playwright/package.json').version"
+      # A skip is not a pass: fail the job if either file skipped instead of running.
+      - run: node --test --test-reporter=tap tests/forge-qa-integration.test.mjs tests/forge-qa-integration-lna.test.mjs | tee qa.tap
+        shell: bash
+      - run: grep -qx '# skipped 0' qa.tap

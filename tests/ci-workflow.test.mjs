@@ -1,0 +1,96 @@
+// Owner amendment A1 (Forge 0.8.0 sign-off): CI for this repository. .github/workflows/ci.yml
+// runs `npm test` on pull requests and on pushes to main, and a second job, browser-qa, installs
+// Playwright + Chromium IN CI ONLY (X5 holds: package.json gains no dependency) and runs both
+// Playwright integration files, which skip locally. Text contracts only; zero dependencies, so
+// the YAML is read as text, not parsed.
+//
+// Test names start with "A1: " (the amendment in .a5c/processes/forge-0.8.decisions.md).
+//
+// @mutation-verified
+//   Each mutation was applied, this file was run, and the file restored (all pass again after
+//   each restore):
+//   - Renamed .github/workflows/ci.yml to ci.yml.off: "A1: the CI workflow exists…" failed (and
+//     every other test, which reads the file, failed with it).
+//   - Replaced `run: npm test` with `run: node --test tests/version-docs.test.mjs`: "A1: the test
+//     job runs npm test…" failed.
+//   - Dropped `--no-save` from the `npm i … playwright@1.58` step: "A1: browser-qa
+//     installs Playwright without saving it…" failed.
+//   - Added `"dependencies": { "playwright": "1.58.2" }` to package.json: "A1: browser-qa installs
+//     Playwright without saving it…" failed.
+//   - Dropped tests/forge-qa-integration-lna.test.mjs from the browser-qa run line: "A1: browser-qa
+//     installs Chromium and runs both integration files" failed.
+//   - Changed `contents: read` to `contents: write`: "A1: the workflow is read-only…" failed.
+//   - Deleted the `grep -qx '# skipped 0' qa.tap` step, and separately the `shell: bash` line:
+//     "A1: browser-qa installs Chromium and runs both integration files" failed each time.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const WORKFLOW = join(ROOT, '.github', 'workflows', 'ci.yml')
+const read = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n')
+
+// The lines of one top-level job under `jobs:` (two-space-indented key), up to the next job.
+function job(yml, name) {
+  const lines = yml.split('\n')
+  const start = lines.findIndex((l) => l === `  ${name}:`)
+  if (start < 0) return null
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i++) if (/^ {2}\S/.test(lines[i]) || /^\S/.test(lines[i])) { end = i; break }
+  return lines.slice(start, end).join('\n')
+}
+
+// `run:` commands of a job, with comment lines dropped so a commented-out step never counts.
+const runs = (block) => block.split('\n').filter((l) => !/^\s*#/.test(l)).filter((l) => /^\s*(- )?run: /.test(l)).map((l) => l.replace(/^\s*(- )?run: /, '').trim())
+
+test('A1: the CI workflow exists and triggers on pull requests and on pushes to main', () => {
+  assert.ok(existsSync(WORKFLOW), '.github/workflows/ci.yml is missing')
+  const yml = read(WORKFLOW)
+  assert.match(yml, /^on:\n(?: {2}.*\n)*? {2}pull_request:/m, 'triggers on pull_request')
+  assert.match(yml, /^on:\n(?: {2}.*\n)*? {2}push:\n {4}branches: \[main\]/m, 'triggers on push to main')
+  assert.ok(!/\t/.test(yml), 'YAML must not contain tabs')
+})
+
+test('A1: the workflow is read-only and uses no secrets', () => {
+  const yml = read(WORKFLOW)
+  assert.match(yml, /^permissions:\n {2}contents: read$/m)
+  assert.ok(!/\bsecrets\./.test(yml), 'no secret is referenced')
+  assert.ok(!/contents: write|pull-requests: write/.test(yml))
+})
+
+test('A1: the test job runs npm test on ubuntu-latest with Node 24 majors of checkout and setup-node', () => {
+  const t = job(read(WORKFLOW), 'test')
+  assert.ok(t, 'no `test` job')
+  assert.match(t, /runs-on: ubuntu-latest/)
+  assert.match(t, /uses: actions\/checkout@v5\b/)
+  assert.match(t, /uses: actions\/setup-node@v5\b/)
+  assert.ok(runs(t).includes('npm test'), `runs: ${JSON.stringify(runs(t))}`)
+})
+
+test('A1: browser-qa installs Playwright without saving it, and package.json still has zero dependencies (X5)', () => {
+  const b = job(read(WORKFLOW), 'browser-qa')
+  assert.ok(b, 'no `browser-qa` job')
+  const install = runs(b).filter((r) => /\bnpm (i|install)\b.*\bplaywright@/.test(r))
+  assert.equal(install.length, 1, `exactly one Playwright install: ${JSON.stringify(runs(b))}`)
+  assert.match(install[0], /--no-save\b/)
+  assert.ok(!/--save(?!-)|--save-dev|-D\b|-S\b/.test(install[0].replace('--no-save', '')), install[0])
+  const pkg = JSON.parse(read(join(ROOT, 'package.json')))
+  for (const k of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    assert.equal(Object.keys(pkg[k] ?? {}).length, 0, `package.json ${k} must stay empty`)
+  }
+})
+
+test('A1: browser-qa installs Chromium and runs both integration files', () => {
+  const b = job(read(WORKFLOW), 'browser-qa')
+  const r = runs(b)
+  assert.ok(r.some((x) => /^npx playwright install --with-deps chromium$/.test(x)), JSON.stringify(r))
+  const qa = r.find((x) => x.startsWith('node --test '))
+  assert.ok(qa, 'no node --test step')
+  for (const f of ['tests/forge-qa-integration.test.mjs', 'tests/forge-qa-integration-lna.test.mjs']) assert.ok(qa.includes(f), `${f} is not run`)
+  // A skip is not a pass: the job must fail when the files skip (Playwright not resolved).
+  assert.match(qa, /--test-reporter=tap .*\| tee qa\.tap$/)
+  assert.match(b, /\| tee qa\.tap\n\s+shell: bash\n/, 'shell: bash gives pipefail, so a failing test fails the step')
+  assert.ok(r.includes("grep -qx '# skipped 0' qa.tap"), JSON.stringify(r))
+})
