@@ -274,5 +274,6 @@ test('R8: SKIPPED.md Open items cover the skipped Playwright integration test, t
   assert.ok(lna, 'an Open item names Chromium Local Network Access')
   assert.ok(lna.includes('forge-qa-integration.test.mjs'), 'it says the frozen test fails')
   assert.ok(lna.includes('forge-qa-integration-lna.test.mjs'), 'it names the LNA-workaround test as the live proof')
-  assert.ok(items.some((l) => /^- \[ \] /.test(l) && /CI/.test(l) && /\.github\/workflows/.test(l)), 'the "no CI" Open item is kept and unchecked')
+  // Owner amendment (2026-12-05, PR #6): CI exists and browser-qa ran green, so the CI item is checked.
+  assert.ok(items.some((l) => /^- \[x\] /.test(l) && /CI/.test(l) && /\.github\/workflows/.test(l) && /green/i.test(l)), 'the CI Open item is checked and records the green run')
 })

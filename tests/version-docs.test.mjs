@@ -242,6 +242,7 @@ test('R13: SKIPPED.md Open items marks the Windows forge-codex-review harness fa
   assert.ok(codex, 'a checked "- [x] " Open item names forge-codex-review.test.mjs')
   assert.match(codex, /Windows/)
   assert.match(codex, /fixed in this branch/i)
-  const unchecked = lines.filter((l) => /^- \[ \] /.test(l))
-  assert.ok(unchecked.some((l) => /CI/.test(l) && /\.github\/workflows/.test(l)), 'the existing "no CI" Open item is kept')
+  // Owner amendment (2026-12-05, PR #6): CI exists now, so the CI item is kept but CHECKED, naming the workflow.
+  const checked = lines.filter((l) => /^- \[x\] /.test(l))
+  assert.ok(checked.some((l) => /CI/.test(l) && /\.github\/workflows/.test(l)), 'the CI Open item is kept and checked')
 })
