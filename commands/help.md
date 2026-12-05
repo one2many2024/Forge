@@ -54,6 +54,80 @@ without re-running the work, so review asks "is the proof convincing?" rather th
 - **Your template stays.** The section is inserted into the repo's own
   `.github/PULL_REQUEST_TEMPLATE.md` (an existing Evidence/Test section is filled), never replacing it.
 
+## Preview QA (opt-in)
+Off unless `.a5c/forge.json` → `"qa": { "enabled": true, … }`. After the push, Forge opens the PR's
+Vercel preview in a real browser (Playwright from the target repo, library API only) and records
+console/page errors, failed requests, overflow and RTL contradictions per route × viewport. With
+QA off both flows keep the 0.7.0 order.
+- **Keys:** `enabled`, `previewUrl` (`{branch}` template), `fromGithubDeployments`, `environment`,
+  `deploymentCreators` (default `["vercel[bot]"]`), `shaProbe`, `waitSeconds`, `runTimeoutSeconds`,
+  `routes`, `viewports`, `ignoreRequests`, `ignore`, `strictThirdParty`, `maxScreenshots`.
+- **Draft, then ready:** the PR opens as a draft; QA → Verify → Resolve → at most one re-run →
+  `verify-head` → evidence re-run; `gh pr ready` only with a green gate, no failing QA finding
+  and `verify-head` ok. A QA skip does not block ready on its own (it is ⚠️ with an open item,
+  never a pass), but a skip on the re-run after a failing pass keeps the draft.
+  Workflow-decided skips (`branch unknown`, `agent/budget ceiling`) count like an agent failure
+  and keep the PR draft.
+  An agent failure is not a skip: `QA agent <label> failed` keeps the PR draft.
+- **SHA binding:** the GitHub deployment's own URL for the head SHA wins; the `previewUrl` template
+  only when `shaProbe` returns the head SHA. Vercel truncates branch aliases over 63 chars, so
+  prefer the deployment URL for long branch names.
+  Only `deploymentCreators` deployments count: that creator filter, not the `https://` rule, keeps
+  a hostile deployment URL from getting the bypass secret, so `deploymentCreators: []` is safe only
+  with no `VERCEL_AUTOMATION_BYPASS_SECRET` set.
+- **`VERCEL_AUTOMATION_BYPASS_SECRET`:** environment only (never argv, never on disk), sent only
+  to the exact preview origin, scrubbed from all output; tracing, video and HAR stay off.
+- **Refutations:** only the Verify step can refute a finding (`forge-qa.mjs refute`, evidence +
+  majority votes); a refuted row shows `✅ pass · n refuted`. A refutation carries over a re-run
+  only for the same type, origin, message, route and viewport. Third-party findings are LOW and do
+  not fail a row unless `strictThirdParty`.
+- **Screenshots** are committed under `docs/pr/<branch-slug>/qa/` and can show app data; the
+  scrubber does not touch images.
+- **Tip, Vercel Ignored Build Step** (exit `0` skips the build, `1` builds): skip previews whose
+  changes since the last deployed commit touch only `docs/pr/**` and `.a5c/**`, and never skip
+  production (a rebase or fast-forward merge can end in an artifact-only commit):
+  `[ "$VERCEL_ENV" != production ] && git diff --quiet "${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}" HEAD -- . ':(exclude)docs/pr/**' ':(exclude).a5c/**'`.
+  It runs in the project's Root Directory: as written it is for a repo-root Root Directory; in a
+  monorepo use `':(top)' ':(top,exclude)docs/pr/**' ':(top,exclude).a5c/**'` as the pathspecs.
+- **Skip reasons** (each ⚠️ with an open item, never a pass). From `forge-qa.mjs`:
+  - `head SHA unknown (need a full 40-hex --sha)`
+  - `enabled but no preview URL source`
+  - `URL never ready within <n>s`
+  - `only stale deployments (for <sha7>), none for <sha7>`
+  - `preview deployment for <sha7> failed (<state>)`
+  - `cannot confirm preview is built from <sha7>`
+  - `branch has no usable slug for the previewUrl template`
+  - `previewUrl is not a valid URL after substitution`
+  - `branch alias label exceeds 63 chars; Vercel truncates it — rely on fromGithubDeployments`
+  - `preview is protected; set VERCEL_AUTOMATION_BYPASS_SECRET`
+  - `preview is protected (probe redirected to <origin>); …`
+  - `preview rejected the bypass secret (<status>)`
+  - `tested SHA unknown; pass --sha <40-hex head SHA> from resolve`
+  - `run needs --url <https preview URL, or http on localhost / 127.0.0.1>`
+  - `--url origin <origin> is not the resolved preview origin <origin> in .a5c/forge/qa.resolve.json`
+  - `--sha <sha7> is not the sha resolve confirmed (<sha7>)`
+  - `could not record the resolved preview in .a5c/forge/qa.resolve.json (<code>)`
+  - `branch "<branch>" gives no usable screenshots folder (docs/pr/<slug>/qa)`
+  - `run needs --routes-file <file>`
+  - `routes file <file> is outside --cwd`
+  - `routes file <file> is missing or not { "routes": [...] }`
+  - `no routes to visit`
+  - `Playwright not installed in target repo`
+  - `Playwright browsers not installed; run npx playwright install chromium`
+  - `browser launch failed: <first line of the error>`
+  - `run timed out after <n>s`
+  - `preview redirected off-origin (likely protection/SSO)`
+  - `forge-qa <subcommand> failed: <message>` (an unexpected error; never blocks)
+  - `<reason>; result file not written: <why>`
+  - `result file not written: <why>` (run, when qa.result.json could not be written)
+  Also, with no usable result for the branch, the evidence table, summary and `table` show `QA did not run (qa.result.json missing)`, `QA did not run (qa.result.json unreadable)`, `qa.result.json is from branch <branch>`, `QA is enabled but did not run on this branch`, `QA ran but recorded no rows` or `no reason recorded`. An evidence row for a skipped result reads `QA skipped — <reason>`; QA off is `not configured`, which
+  adds no open item.
+- **Workflow-decided reasons** (ship):
+  - `qa:resolve returned no url`, `qa:resolve returned a url without a 40-hex sha`, `qa:resolve returned an unusable url or source`, `qa:run reported status <status>` (skips, like the script's)
+  - `branch unknown`, `agent/budget ceiling` (printed `Preview QA skipped: agent/budget ceiling`) and `QA did not run`: workflow-decided, they count like an agent failure and keep the PR draft
+  - `QA re-run skipped after <n> failing finding(s): <reason>` (or `after verify-head not ok (<why>)`) and `the Preview QA skip was not recorded by qa:open-items (<reason>)` keep the PR draft
+  - `QA agent <label> failed` / `Preview QA failed (<error>)`: an agent failure, not a skip
+
 ## What stays human in BOTH modes (never automated)
 - **Merge to `main`** — always requires human review. Forge only ever opens a do-NOT-merge PR.
 - **Applying a migration to prod** — forge writes the migration into the PR; a human applies it.

@@ -388,14 +388,14 @@ function repoTop(cwd) {
 }
 
 // The marker CLI ship.md calls. Returns the process exit code: unlike the hook it does NOT fail
-// open, so ship.md can see a failure. Outside a repo --mark-unattended prints no run id and
-// exits 0 (pinned by tests/forge-guard.test.mjs); ship.md stops when no run id is printed.
+// open, so ship.md can see a failure. Outside a repo either flag prints no run id and exits 1
+// (pinned by tests/forge-guard.test.mjs, owner amendment A3); ship.md stops on a non-zero exit.
 function markerCli(args) {
   const mark = args[0] === '--mark-unattended'
   const repoRoot = repoTop(process.cwd())
   if (!repoRoot) {
     process.stderr.write(`forge-guard: not a git repo; unattended marker not ${mark ? 'set' : 'cleared'}\n`)
-    return mark ? 0 : 1
+    return 1
   }
   if (mark) {
     process.stdout.write(`FORGE_UNATTENDED_RUN_ID=${markUnattended(repoRoot)}\n`)

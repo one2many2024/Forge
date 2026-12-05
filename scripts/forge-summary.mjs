@@ -24,6 +24,10 @@
 //   --evidence  path to forge-evidence.mjs's evidence.result.json (default:
 //              .a5c/forge/evidence.result.json). Prints `Evidence: n✅ n❌ n⚠️ n⏭`, or
 //              "not recorded" when the file is absent. Counts are copied, never recomputed.
+//   --qa-result  Preview QA's qa.result.json (default .a5c/forge/qa.result.json). Prints the
+//              `QA:` line right after Evidence: "not configured" unless .a5c/forge.json has
+//              qa.enabled === true, else "⚠️ skipped — <reason>", "⚠️ open — <why>" (no rows, or
+//              HEAD moved past the tested commit) or "<routes>×<viewports>, <n> findings".
 //   --codex-lens  the ship workflow result's `codexLens` as JSON. Without it, the cross-model
 //              line falls back to the envelopes forge-codex-review.mjs persists in
 //              <git-dir>/forge/, and otherwise says "not recorded". It never guesses.
@@ -33,7 +37,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { execSync } from 'node:child_process'
+import { execSync, spawnSync } from 'node:child_process'
 
 // ── args ─────────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2)
@@ -336,6 +340,29 @@ function evidenceLine() {
 }
 const evidence = evidenceLine()
 
+// ── Preview QA (graded by forge-qa-evidence.mjs, loaded only when qa.enabled) ──
+async function qaLine() {
+  let forgeJson
+  try { forgeJson = JSON.parse(fs.readFileSync(path.join(CWD, '.a5c', 'forge.json'), 'utf-8').replace(/^﻿/, '')) } catch { forgeJson = null }
+  if (!forgeJson || !forgeJson.qa || forgeJson.qa.enabled !== true) return 'QA: not configured'
+  let mod
+  try { mod = await import('./forge-qa-evidence.mjs') } catch (e) {
+    return `QA: ⚠️ skipped — forge-qa-evidence.mjs could not be loaded (${String(e && e.message ? e.message : e).split('\n')[0].slice(0, 100)})`
+  }
+  let resultText = null
+  try { resultText = fs.readFileSync(path.resolve(CWD, arg('--qa-result', path.join('.a5c', 'forge', 'qa.result.json'))), 'utf-8') } catch { /* missing: loadQa says so */ }
+  const gitRun = (args) => {
+    const r = spawnSync('git', args, { cwd: CWD, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] })
+    return { code: r.status ?? 1, stdout: r.stdout ?? '' }
+  }
+  try {
+    return mod.qaSummaryLine(await mod.loadQa({ forgeJson, resultText, branch: git('rev-parse --abbrev-ref HEAD'), git: gitRun }))
+  } catch (e) {
+    return `QA: ⚠️ skipped — QA line failed (${String(e && e.message ? e.message : e).split('\n')[0].slice(0, 100)})`
+  }
+}
+const qa = await qaLine()
+
 // ── render ─────────────────────────────────────────────────────────────────────
 const dur = (orch.firstTs && orch.lastTs) ? Math.round((Date.parse(orch.lastTs) - Date.parse(orch.firstTs)) / 60000) : null
 const pad = (s, n) => String(s).padEnd(n)
@@ -365,6 +392,7 @@ L.push('')
 L.push(`Verdict: ${verdict} — ${why}.`)
 L.push(crossModel)
 L.push(evidence)
+L.push(qa)
 L.push('')
 if (!skipped.section) {
   L.push('Open items (SKIPPED.md): none parseable — add a `## Open items` section with `- [ ]`')

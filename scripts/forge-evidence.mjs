@@ -178,10 +178,21 @@ function freeze() {
 //   --ci-checks   a JSON file of check runs for the PR head ({ check_runs: [...] }); default is to
 //                 ask `gh`. --no-ci skips the lookup (reported as ⛔, never as passing).
 //
+// Proof type `qa` ({ type: "qa", route, viewport }) is graded from .a5c/forge/qa.result.json by
+// forge-qa-evidence.mjs (loaded lazily: it travels with the other scripts/forge-qa*.mjs, so this
+// script still runs alone where QA is off). The repo verifier never replaces a qa status. With
+// qa.enabled, a skipped / missing QA run and the run's open / not-covered entries are added to
+// Open items and "Not covered by this PR"; refuted findings get their own list.
+//
 // Writes, under --dir: evidence.md (the PR section), pr-body.md (the section inside the repo's
 // template or --body) and evidence.result.json (counts, rows, CI, drift, open items).
 // ─────────────────────────────────────────────────────────────────────────────
 const ICON = { pass: '✅ pass', fail: '❌ fail', open: '⚠️ open', skipped: '⏭ skipped' }
+let QA = null
+let QA_LOAD_ERROR = null
+if (SUB === 'report') {
+  try { QA = await import('./forge-qa-evidence.mjs') } catch (e) { QA_LOAD_ERROR = String(e && e.message ? e.message : e).split('\n')[0] }
+}
 const TIMEOUT_MS = (Number(arg('--timeout', '300')) || 300) * 1000
 const START = '<!-- forge-evidence:start -->'
 const END = '<!-- forge-evidence:end -->'
@@ -329,6 +340,11 @@ function strengthOf(proof) {
   if (src && proof.name && mutationVerified(src, proof.name)) labels.push('mutation-verified')
   return labels
 }
+// git for forge-qa-evidence.mjs's HEAD check (verify-head): { code, stdout }, never throws.
+function gitRun(args) {
+  const r = spawnSync('git', args, { cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  return { code: r.status ?? 1, stdout: r.stdout ?? '' }
+}
 function execOk(...a) {
   try { execFileSync('git', a, { cwd: CWD, stdio: 'ignore' }); return true } catch { return false }
 }
@@ -413,8 +429,9 @@ function drift(current) {
 
 // ── markdown helpers ─────────────────────────────────────────────────────────
 const cell = (s) => String(s ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|')
-function proofCell(p) {
+function proofCell(p, shot) {
   if (!p) return '—'
+  if (p.type === 'qa') return `QA \`${p.route ?? '?'}\` × ${p.viewport ?? '?'}${shot ? ` · [screenshot](${shot})` : ''}`
   const art = p.artifact ? ` · [${/trace/i.test(p.artifact) ? 'trace' : 'artifact'}](${p.artifact})` : ''
   if (p.type === 'test' || p.type === 'e2e') return `\`${p.file}\` › "${p.name}"${art}`
   if (p.type === 'command') return `\`${Array.isArray(p.run) ? p.run.join(' ') : String(p.run ?? '')}\`${p.expectStdout ? ` → \`${p.expectStdout}\`` : ''}`
@@ -424,7 +441,7 @@ function proofCell(p) {
 }
 function originCell(o) { return o === 'plan' ? 'plan (agent-added)' : o || '—' }
 
-function render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote }) {
+function render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote, qaItems, refutedLines }) {
   const L = []
   L.push('## Evidence')
   L.push(`> Requirements frozen at plan approval (${req.source}, ${req.frozenAt}). Status computed by forge-evidence, not by the agent.`)
@@ -435,8 +452,9 @@ function render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote
   L.push('| # | Requirement | Origin | Proof | Strength | Status |')
   L.push('|---|---|---|---|---|---|')
   for (const r of rows) {
-    const status = ICON[r.status] + (r.note && r.status !== 'pass' ? `: ${r.note}` : '')
-    L.push(`| ${cell(r.id)} | ${cell(r.text)} | ${cell(originCell(r.origin))} | ${cell(proofCell(r.proof))} | ${cell(r.strength.length ? r.strength.join(' · ') : '—')} | ${cell(status)} |`)
+    // A qa pass that rests on refutations says so: "✅ pass · n refuted: <reasons>", never plain.
+    const status = ICON[r.status] + (r.note && r.status !== 'pass' ? `: ${r.note}` : r.refuted ? ` · ${r.note}` : '')
+    L.push(`| ${cell(r.id)} | ${cell(r.text)} | ${cell(originCell(r.origin))} | ${cell(proofCell(r.proof, r.shot))} | ${cell(r.strength.length ? r.strength.join(' · ') : '—')} | ${cell(status)} |`)
   }
   L.push('')
   L.push(`**Totals:** ${totals.pass} ✅ · ${totals.fail} ❌ · ${totals.open} ⚠️ · ${totals.skipped} ⏭  ·  **CI on PR head:** ${ci.line}`)
@@ -455,7 +473,9 @@ function render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote
   const notPass = rows.filter((r) => r.status !== 'pass')
   if (fs.existsSync(gapsFile)) L.push(readText(gapsFile).replace(/\r\n/g, '\n').trim())
   else if (notPass.length) for (const r of notPass) L.push(`- ${r.id} — ${ICON[r.status]}${r.note ? `: ${r.note}` : ''}`)
-  else L.push('Nothing: every frozen requirement has a passing proof.')
+  else if (!qaItems.length) L.push('Nothing: every frozen requirement has a passing proof.')
+  for (const q of qaItems) L.push(`- ${q}`)
+  if (refutedLines.length) L.push('', '### Refuted QA findings', ...refutedLines)
 
   L.push('', '### Owner actions')
   const ownerFile = path.join(DIR, 'owner-actions.md')
@@ -512,7 +532,7 @@ function mergeIntoTemplate(template, section) {
 }
 
 // ── report ───────────────────────────────────────────────────────────────────
-function report() {
+async function report() {
   fs.mkdirSync(DIR, { recursive: true })
   let req
   try { req = readJson(REQ_FILE) } catch {
@@ -533,6 +553,11 @@ function report() {
   let skippedMd = ''
   try { skippedMd = readText(path.join(CWD, 'SKIPPED.md')) } catch { /* none */ }
   const verifier = branchNote ? null : repoVerifier()
+  let qaText = null
+  try { qaText = readText(path.join(CWD, '.a5c', 'forge', 'qa.result.json')) } catch { /* missing: loadQa says so */ }
+  const forgeCfg = loadConfig()
+  const qa = QA ? await QA.loadQa({ forgeJson: forgeCfg, resultText: qaText, branch, git: gitRun }) : null
+  const qaCommitted = (p) => execOk('cat-file', '-e', `HEAD:${p}`)
   const verifierNote = verifier && verifier.map ? 'Statuses taken from the repo\'s own `npm run verify:acceptance` report.'
     : verifier && verifier.error ? `Repo verifier ignored: ${verifier.error}; proofs were re-run one by one.` : null
 
@@ -547,7 +572,14 @@ function report() {
     else if (proof.type === 'command') row.strength = ['command']
 
     let res
-    if (verifier && verifier.map && proof.type !== 'manual' && proof.type !== 'skip') {
+    if (proof.type === 'qa') {
+      // Never the repo verifier's word: the row is computed from qa.result.json.
+      if (!QA) res = { status: 'open', note: `QA helpers missing (scripts/forge-qa-evidence.mjs: ${QA_LOAD_ERROR})` }
+      else {
+        res = QA.gradeQaProof(proof, qa, { committed: qaCommitted })
+        Object.assign(row, { strength: res.strength, refuted: res.refuted, shot: res.screenshot })
+      }
+    } else if (verifier && verifier.map && proof.type !== 'manual' && proof.type !== 'skip') {
       res = verifier.map.get(r.id) || { status: 'open', note: 'not in the repo verifier report' }
     } else if (proof.type === 'test' || proof.type === 'e2e') res = runNamedTest(proof)
     else if (proof.type === 'command') res = runCommand(proof)
@@ -575,8 +607,16 @@ function report() {
   if (dr.changed) openItems.push(dr.warning)
   if (branchNote) openItems.push(branchNote)
   for (const r of rows) if (r.status === 'open' || r.status === 'fail') openItems.push(`${r.id} ${ICON[r.status]}: ${r.note}`)
+  // Preview QA: nothing unless qa.enabled ("not configured" adds no item). A skip is never a pass.
+  const qaCfg = forgeCfg.qa
+  const qaItems = branchNote ? []
+    : QA ? QA.qaPrItems(qa)
+    : qaCfg && qaCfg.enabled === true ? [`Preview QA ⚠️ skipped — QA helpers missing (scripts/forge-qa-evidence.mjs: ${QA_LOAD_ERROR})`] : []
+  openItems.push(...qaItems)
+  const usesQa = rows.some((r) => r.proof && r.proof.type === 'qa')
+  const refutedLines = QA && !branchNote && (usesQa || (qa && qa.enabled)) ? QA.refutedQaLines(qa) : []
 
-  const section = render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote })
+  const section = render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote, qaItems, refutedLines })
   const tpl = findTemplate()
   const body = tpl && fs.existsSync(tpl) ? mergeIntoTemplate(readText(tpl), section) : [START, section, END].join('\n')
   fs.writeFileSync(path.join(DIR, 'evidence.md'), section + '\n')
@@ -598,7 +638,7 @@ function report() {
 if (SUB === 'freeze') process.exitCode = freeze()
 else if (SUB === 'report') {
   // Reports, never blocks: any internal error still exits 0 with the error on stderr.
-  try { report() } catch (e) {
+  try { await report() } catch (e) {
     // Never leave a previous run's result on disk looking current.
     const msg = `## Evidence\n> ⚠️ forge-evidence failed before grading: ${String(e && e.message ? e.message : e).split('\n')[0]}. Nothing was graded.\n`
     try {

@@ -1,0 +1,187 @@
+{
+  "R1": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R1: ",
+      "tests/forge-scope.test.mjs",
+      "tests/ui-reviewer.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R2": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R2: ",
+      "tests/ui-reviewer.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R3": {
+    "type": "test",
+    "file": "tests/ui-reviewer.test.mjs",
+    "name": "R3: agents/ui-reviewer.md carries the always, RTL-only, i18n-only, hard-limit and false-positive sections",
+    "mocked": false
+  },
+  "R14": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R14: ",
+      "tests/ui-reviewer.test.mjs",
+      "tests/forge-agents-check.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R4": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R4: ",
+      "tests/forge-guard.test.mjs",
+      "tests/forge-guard-arc.test.mjs",
+      "tests/forge-guard-bypasses.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R5": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R5: ",
+      "tests/forge-guard.test.mjs",
+      "tests/forge-guard-arc.test.mjs",
+      "tests/forge-guard-bypasses.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R9": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R9: ",
+      "tests/forge-guard.test.mjs",
+      "tests/forge-guard-arc.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R10": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R10: ",
+      "tests/forge-guard.test.mjs",
+      "tests/forge-guard-arc.test.mjs",
+      "tests/forge-guard-bypasses.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R11": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R11: ",
+      "tests/forge-guard.test.mjs",
+      "tests/forge-guard-arc.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R12": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R12: ",
+      "tests/forge-guard.test.mjs",
+      "tests/forge-guard-arc.test.mjs",
+      "tests/forge-guard-bypasses.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R15": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R15: ",
+      "tests/forge-guard.test.mjs",
+      "tests/forge-guard-arc.test.mjs",
+      "tests/forge-guard-bypasses.test.mjs",
+      "tests/forge-guard-parse.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R6": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R6: ",
+      "tests/product-challenge.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R7": {
+    "type": "manual",
+    "reason": "per-item Linux npm test gates recorded in the babysitter run journal and listed in the PR body"
+  },
+  "R8": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R8: ",
+      "tests/version-docs.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  },
+  "R13": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R13: ",
+      "tests/version-docs.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+  }
+}

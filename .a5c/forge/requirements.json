@@ -1,81 +1,76 @@
 {
-  "frozenAt": "2026-12-04T16:13:18.598Z",
-  "frozenCommit": "23a680a2a27d69bc84f82bc2cccdedc61d50aa89",
+  "frozenAt": "2026-12-04T18:56:48.816Z",
+  "frozenCommit": "3e0216824167ad8c7365a3d10aadaae0a9621b19",
   "source": "task-prompt",
   "requirements": [
     {
       "id": "R1",
-      "text": "R1 `forge-scope.sh` computes `TOUCHES_UI`, `HAS_RTL` and `HAS_I18N`, the `forge.json` override works, and the scope agent no longer judges `TOUCHES_UI`.",
+      "text": "R1 Preview QA is off unless `qa.enabled`. With it off, both flows' phase order is unchanged from 0.7.0.",
       "origin": "prompt"
     },
     {
       "id": "R2",
-      "text": "R2 ui-reviewer runs only when `TOUCHES_UI=1` on a non-trivial diff, in build and ship, and raises RTL or i18n findings only when the matching signal is 1.",
+      "text": "R2 QA runs only after the branch is pushed, against a preview built from the PR head SHA.",
       "origin": "prompt"
     },
     {
       "id": "R3",
-      "text": "R3 ui-reviewer is bundled, honours the verdict contract and is listed in the README.",
+      "text": "R3 Its findings go through skeptic verification and the resolve loop, with at most one re-run of QA after fixes.",
       "origin": "prompt"
     },
     {
       "id": "R4",
-      "text": "R4 The guard allows, asks and denies exactly per the rules table, including the chained, wrapped and flag-variant cases.",
+      "text": "R4 Every skip path reports ⚠️ with a reason, adds an open item (except \"not configured\") and never a pass.",
       "origin": "prompt"
     },
     {
       "id": "R5",
-      "text": "R5 An ask becomes a deny while a fresh unattended marker exists. `FORGE_GUARD=off` allows everything. A hook error allows the command.",
+      "text": "R5 The bypass secret never appears in argv, on disk, in traces or in any output.",
       "origin": "prompt"
     },
     {
       "id": "R6",
-      "text": "R6 The product challenge appears only in build, only for `taskKind: feature` with a new surface, with at most 5 points, before the freeze.",
+      "text": "R6 Screenshots are committed under `docs/pr/<branch-slug>/qa/`, and the `qa` evidence type is computed by `forge-evidence.mjs`.",
       "origin": "prompt"
     },
     {
       "id": "R7",
-      "text": "R7 Each numbered item is its own commit series in order, and `npm test` passes at the end of each.",
+      "text": "R7 The PR stays a draft until QA finishes, and is marked ready only with a green gate.",
       "origin": "prompt"
     },
     {
       "id": "R8",
-      "text": "R8 The version is 0.7.0 everywhere, and the CHANGELOG, README and help match the code, including the guard's every-session scope.",
+      "text": "R8 The version is 0.8.0, and the CHANGELOG, README and help match the code.",
       "origin": "prompt"
     },
     {
       "id": "R9",
-      "text": "The guard's allow decision prints nothing and exits 0, so it never bypasses the user's permission prompt; deny and ask print the documented PreToolUse `hookSpecificOutput` JSON (decisions H3–H4).",
+      "text": "The bypass header is added only to requests whose origin exactly equals the resolved preview origin (never via extraHTTPHeaders); third-party requests and cross-origin redirects never receive it, proven on a two-origin local fixture.",
       "origin": "plan"
     },
     {
       "id": "R10",
-      "text": "The hardening rows behave as decided: a force push with no target is denied on main/master, allowed on another branch, and asked when the branch can't be read; `--mirror` is denied; `--all` is denied with force; deleting main/master is denied; `vercel --target production` is denied; `npx`, `bunx`, `pnpm dlx`, `pnpm exec` and `yarn dlx` are stripped (D4).",
+      "text": "When GitHub confirms a successful deployment for the PR head SHA, QA runs on that deployment's own URL; a previewUrl template is used only when a qa.shaProbe confirms the head SHA, otherwise QA is skipped with \"cannot confirm preview is built from <sha>\".",
       "origin": "plan"
     },
     {
       "id": "R11",
-      "text": "The guard handles Windows paths (`C:\\…`, `/c/…`, backslashes, `%USERPROFILE%`, case-only differences count as inside the repo), and `tests/forge-guard.test.mjs` passes on Windows as well as Linux (D1, D2).",
+      "text": "A QA finding can be refuted only through `forge-qa.mjs refute` with --evidence and --votes from the Verify phase; refuted rows render as \"pass · n refuted\" with reasons, never a plain pass; third-party-origin findings are LOW and do not fail a row unless qa.strictThirdParty.",
       "origin": "plan"
     },
     {
       "id": "R12",
-      "text": "`ship.md` owns the unattended marker: it writes `.a5c/forge/unattended` before the Workflow call and deletes it after the call on every outcome; `forge-auto.js` has no marker step; the marker is git-ignored (D3).",
+      "text": "`forge-qa.mjs verify-head --tested <sha>` gates marking the PR ready: the tested SHA must be an ancestor of HEAD and the diff since it must touch only the exact QA-artifact allowlist.",
       "origin": "plan"
     },
     {
       "id": "R13",
-      "text": "`SKIPPED.md` records every suite the spec names that does not exist in Forge, and records the Windows-only `forge-codex-review.test.mjs` harness failure as a resolved Open item (fixed in this branch by owner decision, superseding D1).",
+      "text": "QA uses the Playwright library only, never the target repo's Playwright config or test runner; qa.result.json carries an explicit ran/skipped status and reason, and zero routes is a skip.",
       "origin": "plan"
     },
     {
       "id": "R14",
-      "text": "Forge calls every bundled reviewer by its plugin-namespaced name `forge:<name>` (forge-auto.js `agentType`, with a logged fallback; build.md PHASE B `subagent_type`). Every build and ship run starts with `scripts/forge-agents-check.mjs`, which warns, with the path, about each user or project agent that has the same name as a bundled one (D6).",
-      "origin": "plan"
-    },
-    {
-      "id": "R15",
-      "text": "Recursive `rm` without `-f` follows the same rules as `rm -rf`; `git checkout -- <paths>`, `git checkout .` and worktree-touching `git restore` ask; `find … -delete` from a start path outside the repo asks; `xargs rm` asks (D7).",
+      "text": "Changed UI files that do not map to a visited route are listed as not covered by preview QA.",
       "origin": "plan"
     }
   ]

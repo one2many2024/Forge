@@ -165,6 +165,210 @@ like the gate, and a branch mismatch forces every row to ⚠️ open.
 
 ---
 
+## Preview QA
+
+Opt-in, and off unless `qa.enabled` is `true`. Preview QA opens the PR's deployed Vercel preview in
+a real browser after the branch is pushed, and checks each route × viewport for console errors,
+uncaught page errors, failed requests (status ≥ 400 or a network failure), horizontal overflow
+and, on `dir="rtl"` pages, direction contradictions. It checks the deployed preview, not your test
+suite. With QA off, build and ship run in exactly the 0.7.0 order; ship spawns one extra
+`qa:config` agent that reads the config and nothing else.
+
+Turn it on in `.a5c/forge.json` (every key except `enabled` is optional; the values shown are the
+defaults, apart from `enabled`, `previewUrl`, `routes` and `shaProbe`):
+
+```json
+"qa": {
+  "enabled": true,
+  "previewUrl": "https://myapp-git-{branch}-team.vercel.app",
+  "fromGithubDeployments": true,
+  "environment": "Preview",
+  "deploymentCreators": ["vercel[bot]"],
+  "shaProbe": { "path": "/api/version", "field": "sha" },
+  "waitSeconds": 600,
+  "runTimeoutSeconds": 300,
+  "routes": ["/", "/settings"],
+  "viewports": ["desktop", "mobile"],
+  "ignoreRequests": ["/_vercel/insights"],
+  "ignore": ["https://widget.example.com", "/ResizeObserver loop/i"],
+  "strictThirdParty": false,
+  "maxScreenshots": 12
+}
+```
+
+| Key | Default | Effect |
+|---|---|---|
+| `enabled` | `false` | only the boolean `true` turns QA on; `"true"` warns and stays off |
+| `previewUrl` | `null` | branch-alias template; `{branch}` becomes Vercel's branch slug. `https://` (or `http://localhost` / `http://127.0.0.1`) |
+| `fromGithubDeployments` | `true` | read the GitHub deployment for the PR head SHA through `gh api` |
+| `environment` | `"Preview"` | matches `Preview` exactly, or `Preview – <project>` / `Preview - <project>` |
+| `deploymentCreators` | `["vercel[bot]"]` | GitHub logins whose deployments and statuses count; `[]` turns the check off and removes the only defence against a hostile deployment URL receiving the bypass secret, so use `[]` only with no `VERCEL_AUTOMATION_BYPASS_SECRET` set |
+| `shaProbe` | `null` | `{ "path": "/api/version", "field": "sha" }` (a JSON dot path) or `{ "meta": "<name>", "path": "/" }`, served from `VERCEL_GIT_COMMIT_SHA` |
+| `waitSeconds` | `600` | how long resolve polls GitHub and the probe (0–3600; `0` = one attempt) |
+| `runTimeoutSeconds` | `300` | the whole browser run's deadline (30–3600) |
+| `routes` | `["/"]` | always visited, before routes derived from changed `app/**/page.*` files |
+| `viewports` | both | `desktop` (1280×800) and/or `mobile` (390×844, touch, DPR 2) |
+| `ignoreRequests` | `[]` | substrings of request URLs whose failures are dropped |
+| `ignore` | `[]` | an origin (exact match), a `/regex/flags` or plain text matched against the finding message |
+| `strictThirdParty` | `false` | `true` makes third-party findings fail a row |
+| `maxScreenshots` | `12` | caps screenshots of clean rows (0–100) |
+
+An invalid value warns and takes the default; an unknown key warns.
+
+**Draft, then ready.** With QA on, ship (and build, right after the evidence task) pushes the
+branch and opens the PR as a **draft**, then runs resolve → run → skeptic Verify → Resolve → at
+most one re-run → commit the QA artifacts → `verify-head` → evidence re-run, and only then marks
+the draft ready with `gh pr ready`. Ready needs a green gate, a last QA pass that ran with no
+failing finding, and `verify-head` ok. A QA skip does not block `gh pr ready` on its own: it shows
+as ⚠️ with its reason and an open item, and is never a pass.
+A QA skip on the re-run, after a failing pass (or after a not-ok `verify-head`), never clears
+that failure, so the PR stays draft.
+Skips the workflow decides itself (`branch unknown`, `agent/budget ceiling`, `QA did not run`)
+count like an agent failure: QA never reached the preview, so they DO keep the PR draft.
+An agent failure is not a skip: a QA agent that throws or returns nothing ends QA with
+`QA agent <label> failed` and the PR stays draft, with a PR comment giving the reason. In build,
+the evidence table and `node scripts/forge-qa.mjs table` are shown together at the final sign-off,
+and `gh pr ready` runs after it.
+
+**SHA binding.** QA only tests a preview built from the PR head SHA. A successful GitHub deployment
+for exactly that SHA wins, and QA runs on that deployment's own `environment_url`, so the
+deployment URL is preferred over the template whenever both exist. Only deployments and statuses
+created by `qa.deploymentCreators` count. That creator filter is what stops any app with
+`deployments:write` from pointing the bypass secret at its own host; the `https://` (or localhost)
+rule only keeps the secret off plaintext HTTP, and an attacker's host can serve https too. So
+`deploymentCreators: []` is safe only when no bypass secret is set. The `previewUrl`
+template is used only when GitHub cannot confirm a deployment and `qa.shaProbe` returns the full
+head SHA (a short SHA or prefix never matches). Resolve records what it confirmed in
+`.a5c/forge/qa.resolve.json` (local, never committed), and `run` refuses any other origin or SHA.
+If that record cannot be written, resolve skips. The routes list `run` reads is
+`.a5c/forge/qa.routes.json`, also local and never committed.
+
+> **Branch-alias warning.** A Vercel branch alias is one DNS label of at most 63 characters; for a
+> long branch name Vercel truncates it and appends a hash Forge cannot reproduce. Forge skips
+> rather than guess, so prefer the deployment URL (`fromGithubDeployments`) for long branch names.
+
+**The bypass secret.** `VERCEL_AUTOMATION_BYPASS_SECRET` is read from the environment only: no flag
+takes it, so it is never in argv, and it is never written to disk. `main` deletes it from
+`process.env` after reading it, so spawned `git` / `gh` / the browser do not inherit it. It is
+added in a `context.route` handler, and sent only to the exact preview origin (scheme + host +
+port must all match), through `route.fetch` with `maxRedirects: 0`, so a redirect goes back to the
+browser and its next hop is judged on its own origin; third-party requests never get it. No
+context-wide header option is used. Tracing, video and HAR recording stay off, because they can
+capture request headers. Every string the script prints or writes goes through a scrubber that
+replaces the secret (raw and URL-encoded) with `[redacted]`.
+
+**Findings, refutations and third parties.** Every finding records its source origin. A finding
+from another origin is third-party: it is LOW and does not fail a row unless `strictThirdParty`
+is `true`. QA findings go through the same skeptic Verify as reviewer findings (at least one vote
+each, LOW included). Only the Verify step may refute one, with `forge-qa.mjs refute --phase verify
+--input <file.json>` (reason, evidence as `file:line`, a URL or a screenshot path, and a majority
+`--votes k/n`); the arc uses `refute --input` so skeptic text never reaches a shell. A refuted row
+renders `✅ pass · n refuted: <reasons>`, never a plain pass, and the PR body lists every refuted
+finding under "Refuted QA findings". A refuted finding that returns on the re-run with the same
+signature (type + origin + message + route + viewport) stays refuted; refuting one occurrence
+never clears the same error on another route or viewport.
+
+**verify-head.** `node scripts/forge-qa.mjs verify-head --tested <sha>` gates ready: the tested SHA
+must be an ancestor of HEAD, and the diff since it may touch only QA's own artifacts
+(`docs/pr/<branch-slug>/qa/*.png`, `.a5c/forge/qa.result.json`, `evidence.md`,
+`evidence.result.json`, `pr-body.md`, `gaps.md`). Anything else re-runs QA (still at most once)
+or leaves the PR draft with the reason.
+
+> **Tip: Vercel Ignored Build Step.** The QA artifact commit triggers a new preview build. Skip
+> preview builds whose changes since the last deployed commit touch only `docs/pr/**` and `.a5c/**`:
+>
+> ```sh
+> [ "$VERCEL_ENV" != production ] && git diff --quiet "${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}" HEAD -- . ':(exclude)docs/pr/**' ':(exclude).a5c/**'
+> ```
+>
+> Vercel runs the command when the build starts: exit `0` skips the build (the deployment is
+> `CANCELED`), exit `1` builds. In production `[` fails, so the command exits `1` and production
+> always builds: it must never be skipped, because a rebase or a fast-forward merge can land on
+> `main` ending in an artifact-only commit, and `HEAD^` would then skip the real changes under it.
+> In a preview it diffs against `VERCEL_GIT_PREVIOUS_SHA` (the last successful deployment of the
+> branch, set only when an Ignored Build Step is configured), not `HEAD^`, so a push of several
+> commits is judged as a whole; `HEAD^` is the fallback for a branch's first deployment. Any other
+> non-zero exit (for example `git` failing on a shallow clone) builds. The command runs in the
+> project's **Root Directory** and its pathspecs are relative to it, so as written it is for a
+> project whose Root Directory is the repo root. In a monorepo with a sub-directory Root
+> Directory, `.` covers only that directory (a change to a shared package elsewhere would be
+> skipped too) and the excludes never match the repo-root `docs/pr/` and `.a5c/`: use
+> `':(top)' ':(top,exclude)docs/pr/**' ':(top,exclude).a5c/**'` instead of
+> `. ':(exclude)docs/pr/**' ':(exclude).a5c/**'`.
+
+**Screenshots are committed.** One full-page screenshot per row lands in
+`docs/pr/<branch-slug>/qa/` and is committed, so it counts as committed-file evidence for the `qa`
+proof type. Screenshots are CSS-scale and clipped to the first 8000 CSS px. A row with a failing
+finding always gets one; `maxScreenshots` caps clean rows only. Committed screenshots can show app data,
+including error pages that dump headers or environment details.
+The scrubber does not touch images: review them before the PR leaves draft.
+
+**Skip reasons.** Every skip is ⚠️ with its reason, adds `- [ ] Preview QA ⚠️ skipped — <reason> (<sha7>)`
+to `SKIPPED.md` → `## Open items` and to the PR's "Not covered by this PR", and is never a pass.
+"Not configured" (QA off) only prints `QA: not configured` in the run summary. This is the
+complete list: `tests/version-docs-qa-review.test.mjs` extracts every reason literal from the
+scripts and the workflow and fails when one is missing here. `forge-qa.mjs` (`resolve`, `run`)
+prints these:
+
+| Reason (as printed) | When |
+|---|---|
+| `head SHA unknown (need a full 40-hex --sha)` | `resolve` got no full 40-hex head SHA (no `--sha` and `git rev-parse HEAD` failed) |
+| `enabled but no preview URL source` | no `previewUrl` and `fromGithubDeployments` is false |
+| `URL never ready within <n>s` | GitHub never showed a ready deployment for the head SHA before the deadline, and no `previewUrl` + `shaProbe` pair is configured |
+| `only stale deployments (for <sha7>), none for <sha7>` | the same timeout, when GitHub has deployments only for other SHAs |
+| `preview deployment for <sha7> failed (<state>)` | the head SHA's deployment ended in `error` / `failure` |
+| `cannot confirm preview is built from <sha7>` | GitHub was not queryable and there is no `previewUrl` + `shaProbe`, or the probe never returned the head SHA |
+| `branch has no usable slug for the previewUrl template` | the template has `{branch}` and the branch name gives an empty Vercel slug (or the branch is unknown) |
+| `previewUrl is not a valid URL after substitution` | the expanded `previewUrl` template does not parse as a URL |
+| `branch alias label exceeds 63 chars; Vercel truncates it — rely on fromGithubDeployments` | the expanded template's first label is too long |
+| `preview is protected; set VERCEL_AUTOMATION_BYPASS_SECRET` | 401/403 with no secret |
+| `preview is protected (probe redirected to <origin>); …` | the `shaProbe` request was redirected to another origin |
+| `preview rejected the bypass secret (<status>)` | 401/403 with the secret set |
+| `tested SHA unknown; pass --sha <40-hex head SHA> from resolve` | `run` got no full 40-hex `--sha` |
+| `run needs --url <https preview URL, or http on localhost / 127.0.0.1>` | `run`'s `--url` is missing or not a usable preview URL |
+| `--url origin <origin> is not the resolved preview origin <origin> in .a5c/forge/qa.resolve.json` | `run` was pointed at an origin `resolve` did not confirm |
+| `--sha <sha7> is not the sha resolve confirmed (<sha7>)` | `run` was given a SHA `resolve` did not confirm |
+| `could not record the resolved preview in .a5c/forge/qa.resolve.json (<code>)` | `resolve` confirmed a preview but could not write the record `run` is bound to |
+| `branch "<branch>" gives no usable screenshots folder (docs/pr/<slug>/qa)` | the branch name gives no usable `docs/pr/<slug>` folder |
+| `run needs --routes-file <file>` | no `--routes-file` |
+| `routes file <file> is outside --cwd` | the routes file is outside the target repo |
+| `routes file <file> is missing or not { "routes": [...] }` | the routes file is missing, unreadable or the wrong shape |
+| `no routes to visit` | zero routes after derivation |
+| `Playwright not installed in target repo` | neither `@playwright/test` nor `playwright` resolves from the repo root |
+| `Playwright browsers not installed; run npx playwright install chromium` | Chromium is missing |
+| `browser launch failed: <first line of the error>` | Chromium is installed but did not launch |
+| `run timed out after <n>s` | the run passed `runTimeoutSeconds`; partial rows are discarded |
+| `preview redirected off-origin (likely protection/SSO)` | the first route ended on another origin (on later routes it is a HIGH finding) |
+| `forge-qa <subcommand> failed: <message>` | an unexpected error inside `resolve` or `run`; it never blocks |
+| `<reason>; result file not written: <why>` | any of the above, when the skipped `qa.result.json` could not be written |
+| `result file not written: <why>` | `run` visited the preview but could not write `qa.result.json`; it is never reported as ran |
+
+The evidence table, `forge-summary.mjs` and `forge-qa.mjs table` show these when there is no
+usable result for the branch: `QA did not run (qa.result.json missing)`,
+`QA did not run (qa.result.json unreadable)`, `qa.result.json is from branch <branch>`,
+`QA is enabled but did not run on this branch`, `QA ran but recorded no rows`, and
+`no reason recorded` for a skipped result without a reason; an evidence row for a skipped
+result reads `QA skipped — <reason>`.
+
+The workflow decides these itself (ship):
+
+| Reason (as printed) | When | PR |
+|---|---|---|
+| `qa:resolve returned no url` / `qa:resolve returned a url without a 40-hex sha` / `qa:resolve returned an unusable url or source` | the `qa:resolve` agent's answer is unusable | a skip, like the script's |
+| `qa:run reported status <status>` | the `qa:run` agent reported neither `ran` nor a reason | a skip, like the script's |
+| `branch unknown` | the branch could not be determined, so QA never started | stays draft |
+| `agent/budget ceiling` | the agent or budget ceiling was hit before or during QA (printed as `Preview QA skipped: agent/budget ceiling`) | stays draft |
+| `QA did not run` | no QA pass happened at all | stays draft |
+| `QA re-run skipped after <n> failing finding(s): <reason>` (or `after verify-head not ok (<why>)`) | the one re-run skipped after a failing pass | stays draft |
+| `the Preview QA skip was not recorded by qa:open-items (<reason>)` | a skip that `open-items` did not add to `SKIPPED.md` | stays draft |
+| `QA agent <label> failed` / `Preview QA failed (<error>)` | not a skip: an agent failure | stays draft |
+
+Playwright comes from the target repo, library API only: Forge never adds it as a dependency,
+never loads the repo's `playwright.config` and never runs its test runner. Agent-driven
+interactive flows (clicking through forms) are out of scope in 0.8.0.
+
+---
+
 ## What stays human — in both modes (never automated)
 
 - **Merge to `main`** — always requires human review. Forge only ever opens a do-NOT-merge PR.
@@ -330,6 +534,7 @@ Per-repo settings live in `.a5c/forge.json` (optional; every key is optional):
 | `ui.rtl` | `true` / `false` forces the `HAS_RTL` repo signal; absent or non-boolean means detection |
 | `ui.i18n` | `true` / `false` forces the `HAS_I18N` repo signal; absent or non-boolean means detection |
 | `guard` | `"guard": false` turns the destructive-command guard off for this repo (strict boolean) |
+| `qa` | Preview QA, off unless `qa.enabled` is `true`; every key is in [Preview QA](#preview-qa) |
 
 Example: `{ "ui": { "rtl": true, "i18n": false }, "guard": false }`.
 
@@ -338,6 +543,7 @@ Example: `{ "ui": { "rtl": true, "i18n": false }, "guard": false }`.
 | `FORGE_CODEX` | `auto` (default) / `cli` / `api` / `off` — the cross-model lens backend |
 | `FORGE_GUARD` | `FORGE_GUARD=off` turns the guard off in every session that inherits it |
 | `FORGE_PRODUCT_CHALLENGE` | `FORGE_PRODUCT_CHALLENGE=off` skips the build-only product challenge |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Preview QA sends it only to the exact preview origin; read from the environment only |
 
 Scope flags and signals printed by `scripts/forge-scope.sh`:
 
@@ -371,6 +577,60 @@ from the plugin (ship):
   picks the backend, calls the model, normalises the output into one fail-open JSON envelope.
 - **`forge-evidence.mjs`** — freezes the requirements at plan approval, then re-runs every declared
   proof and renders the PR's Evidence section into the repo's own PR template.
+- **`forge-qa.mjs`** — Preview QA's deterministic half: `config` reads the `qa` block of
+  `.a5c/forge.json` (off unless `qa.enabled` is `true`), and `resolve` picks the preview to test,
+  bound to the PR head SHA — the GitHub deployment's own URL first, a `previewUrl` template only
+  when `qa.shaProbe` confirms the SHA (also when GitHub never shows a ready deployment for it
+  before `waitSeconds`), otherwise ⚠️ skipped with the reason and what GitHub and the probe last
+  saw. A deployment URL must be `https://` (or `http://localhost` / `http://127.0.0.1`), and only
+  deployments and statuses created by `qa.deploymentCreators` count (GitHub logins, default
+  `["vercel[bot]"]`; `[]` turns the check off). The creator filter, not the `https://` rule, is the
+  defence against a third party with `deployments:write` posting a status that points the bypass
+  secret at its own host, so `[]` is safe only with no bypass secret set. Every skip
+  of an enabled config writes a skipped `.a5c/forge/qa.result.json`, so a stale result never
+  passes. Reads `VERCEL_AUTOMATION_BYPASS_SECRET` from the environment only and scrubs it from
+  all output. config and resolve always exit 0; an unknown subcommand exits 2.
+- **`forge-qa-config.mjs`**, **`forge-qa-resolve.mjs`** — `forge-qa.mjs`'s modules: the `qa`
+  config reader, slugs, template and secret scrubber; and the GitHub-deployment / `shaProbe`
+  preview resolution. `forge-qa.mjs` is the CLI and re-exports every module's public surface.
+- **`forge-qa-run.mjs`**, **`forge-qa-collect.mjs`** — `forge-qa.mjs run`: visits each route ×
+  viewport of the preview with Playwright resolved from the target repo (library API only; its
+  `playwright.config` and test runner are never loaded), records console/page errors, failed
+  requests, horizontal overflow and `dir="rtl"` contradictions with one full-page screenshot
+  under `docs/pr/<branch-slug>/qa/`, and writes `.a5c/forge/qa.result.json`. Always exits 0. The
+  bypass header is added only in a `context.route` handler, only for the exact preview origin,
+  with redirects returned to the browser (`maxRedirects: 0`); tracing, video and HAR stay off.
+  `--url` must be `https://` (or `http://localhost` / `http://127.0.0.1`), and when `resolve` has
+  recorded the preview it confirmed (`.a5c/forge/qa.resolve.json`, local, never committed) run
+  refuses any other origin or a `--sha` other than the resolved one. `--sha` is required: run
+  never falls back to local HEAD. A route that ends on another origin is a HIGH finding, and on
+  the first route it skips the run (`preview redirected off-origin (likely protection/SSO)`).
+  Screenshots are CSS-scale and clipped to the first 8000 CSS px (the row says so when clipped).
+  **G4 as applied:** a row with a *failing* finding (third-party ones only under
+  `strictThirdParty`) always gets a screenshot; every other row, a third-party-only LOW row
+  included, counts as clean against `maxScreenshots`. Committed screenshots can show app data,
+  including error pages that dump request headers or environment details; the secret scrubber
+  does not touch images, so review them before the PR leaves draft.
+- **`forge-qa-routes.mjs`** — `forge-qa.mjs routes`: config routes plus routes derived from
+  changed `app/**/page.*` files; dynamic segments become open items, and changed UI files that
+  map to no visited route are listed as not covered by preview QA.
+- **`forge-qa-findings.mjs`**, **`forge-qa-head.mjs`** — the `qa.result.json` contract (finding
+  signatures, third-party rules, refutation carry-over by signature), `forge-qa.mjs refute`
+  (Verify phase only, with `--evidence` and a majority `--votes k/n`; the arc passes reason and
+  evidence in a JSON file via `--input <file>` — under the OS tmpdir or the repo's `.a5c/`,
+  deleted once read — so skeptic text never reaches a shell) and `forge-qa.mjs
+  verify-head --tested <sha>` (the tested SHA is an ancestor of HEAD and the diff since touches
+  only QA's own artifacts).
+- **`forge-qa-evidence.mjs`** — Preview QA as the PR sees it: grades the `qa` evidence proof
+  type (`{ "type": "qa", "route", "viewport" }`) for `forge-evidence.mjs` from
+  `qa.result.json` (✅ pass, `✅ pass · n refuted: <reasons>`, ❌ with findings, ⚠️ open when QA
+  skipped, did not run on this branch, has no such row, or the row's screenshot is not a committed
+  `docs/pr/<branch-slug>/qa/*.png`; the repo's `verify:acceptance` never replaces it), adds the
+  skip / open / not-covered lines and the "Refuted QA findings" list to the PR body (only with
+  `qa.enabled`), renders `forge-summary.mjs`'s `QA:` line, and backs `forge-qa.mjs open-items`,
+  which adds a skipped run (only a skip) to `SKIPPED.md` → `## Open items`, idempotently, and
+  `forge-qa.mjs table`, the Markdown QA table (route, viewport, status, failing findings,
+  screenshot) shown with the evidence table at the build sign-off.
 - **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /

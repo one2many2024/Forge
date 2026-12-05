@@ -27,10 +27,10 @@ If the task portion is empty, ask the user for the task prompt and stop.
   `node "<this plugin>/scripts/forge-guard.mjs" --mark-unattended` and keep the printed
   `FORGE_UNATTENDED_RUN_ID`. The marker is `.a5c/forge/unattended`. It is git-ignored, and the
   guard ignores it once its mtime is over 6 hours old, which covers a crashed session.
-  If that step exits non-zero, or prints no `FORGE_UNATTENDED_RUN_ID` (for example outside a
-  git repo), **stop**: tell the user the marker could not be set, show its stderr line, and do
-  not invoke the Workflow, because an unattended run without the marker leaves the guard's asks
-  with nobody to answer them.
+  If that step exits non-zero (it exits 1 outside a git repo), or prints
+  no `FORGE_UNATTENDED_RUN_ID`, **stop**: tell the user the marker could not be set, show its
+  stderr line, and do not invoke the Workflow, because an unattended run without the marker
+  leaves the guard's asks with nobody to answer them.
   `forge-auto.js` never touches it; this command owns it.
 - **Agent-name check first.** In the main loop (the Workflow has no fs), run
   `node "<this plugin>/scripts/forge-agents-check.mjs"` and show its output verbatim. It prints
@@ -48,7 +48,10 @@ If the task portion is empty, ask the user for the task prompt and stop.
 - **Runs unattended to a PR.** The Workflow performs: reuse-audit → plan → **freeze
   requirements** → TDD tests → implement → scope → parallel review battery → adversarial
   verify → resolve → full gate → **evidence** → commit → push → **do-NOT-merge PR** →
-  gap-audit, then returns a structured report.
+  gap-audit, then returns a structured report. When `.a5c/forge.json` turns preview checks on,
+  the PR opens as a draft, Preview QA then runs against the pushed preview (skeptic Verify,
+  Resolve, at most one re-run, verify-head, evidence re-run), and the PR is marked ready only
+  after QA, with a green gate. The Workflow reads that config itself; there are no new args.
 - **Evidence-backed PR.** With no human present, the frozen requirements come from the repo's
   acceptance spec or the task prompt only (`node scripts/forge-evidence.mjs freeze`, never
   `--plan-file`, never `--force`); any `plan`-origin row is shown as *agent-added*. The

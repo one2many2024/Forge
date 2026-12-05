@@ -1,62 +1,15 @@
 {
-  "R1": {
+  "R10": {
     "type": "command",
     "run": [
       "node",
       "--test",
       "--test-name-pattern",
-      "^R1: ",
-      "tests/forge-scope.test.mjs",
-      "tests/ui-reviewer.test.mjs"
+      "^R10: ",
+      "tests/forge-qa-resolve.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
-  },
-  "R2": {
-    "type": "command",
-    "run": [
-      "node",
-      "--test",
-      "--test-name-pattern",
-      "^R2: ",
-      "tests/ui-reviewer.test.mjs"
-    ],
-    "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
-  },
-  "R3": {
-    "type": "test",
-    "file": "tests/ui-reviewer.test.mjs",
-    "name": "R3: agents/ui-reviewer.md carries the always, RTL-only, i18n-only, hard-limit and false-positive sections",
-    "mocked": false
-  },
-  "R14": {
-    "type": "command",
-    "run": [
-      "node",
-      "--test",
-      "--test-name-pattern",
-      "^R14: ",
-      "tests/ui-reviewer.test.mjs",
-      "tests/forge-agents-check.test.mjs"
-    ],
-    "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
-  },
-  "R4": {
-    "type": "command",
-    "run": [
-      "node",
-      "--test",
-      "--test-name-pattern",
-      "^R4: ",
-      "tests/forge-guard.test.mjs",
-      "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs",
-      "tests/forge-guard-parse.test.mjs"
-    ],
-    "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R10: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R5": {
     "type": "command",
@@ -65,13 +18,10 @@
       "--test",
       "--test-name-pattern",
       "^R5: ",
-      "tests/forge-guard.test.mjs",
-      "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs",
-      "tests/forge-guard-parse.test.mjs"
+      "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R5: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R9": {
     "type": "command",
@@ -80,40 +30,10 @@
       "--test",
       "--test-name-pattern",
       "^R9: ",
-      "tests/forge-guard.test.mjs",
-      "tests/forge-guard-arc.test.mjs"
+      "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
-  },
-  "R10": {
-    "type": "command",
-    "run": [
-      "node",
-      "--test",
-      "--test-name-pattern",
-      "^R10: ",
-      "tests/forge-guard.test.mjs",
-      "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs",
-      "tests/forge-guard-parse.test.mjs"
-    ],
-    "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
-  },
-  "R11": {
-    "type": "command",
-    "run": [
-      "node",
-      "--test",
-      "--test-name-pattern",
-      "^R11: ",
-      "tests/forge-guard.test.mjs",
-      "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-parse.test.mjs"
-    ],
-    "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R9: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R12": {
     "type": "command",
@@ -122,55 +42,10 @@
       "--test",
       "--test-name-pattern",
       "^R12: ",
-      "tests/forge-guard.test.mjs",
-      "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs"
+      "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
-  },
-  "R15": {
-    "type": "command",
-    "run": [
-      "node",
-      "--test",
-      "--test-name-pattern",
-      "^R15: ",
-      "tests/forge-guard.test.mjs",
-      "tests/forge-guard-arc.test.mjs",
-      "tests/forge-guard-bypasses.test.mjs",
-      "tests/forge-guard-parse.test.mjs"
-    ],
-    "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
-  },
-  "R6": {
-    "type": "command",
-    "run": [
-      "node",
-      "--test",
-      "--test-name-pattern",
-      "^R6: ",
-      "tests/product-challenge.test.mjs"
-    ],
-    "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
-  },
-  "R7": {
-    "type": "manual",
-    "reason": "per-item Linux npm test gates recorded in the babysitter run journal and listed in the PR body"
-  },
-  "R8": {
-    "type": "command",
-    "run": [
-      "node",
-      "--test",
-      "--test-name-pattern",
-      "^R8: ",
-      "tests/version-docs.test.mjs"
-    ],
-    "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R12: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   },
   "R13": {
     "type": "command",
@@ -179,9 +54,133 @@
       "--test",
       "--test-name-pattern",
       "^R13: ",
-      "tests/version-docs.test.mjs"
+      "tests/forge-qa-run.test.mjs"
     ],
     "expectExit": 0,
-    "expectStdout": "^(ℹ|#) pass [1-9][0-9]*$[\\s\\S]*^(ℹ|#) fail 0$"
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R13: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R14": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R14: ",
+      "tests/forge-qa-run.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R14: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R4": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R4: ",
+      "tests/forge-evidence-qa.test.mjs",
+      "tests/forge-summary-qa.test.mjs",
+      "tests/forge-qa-resolve.test.mjs",
+      "tests/forge-qa-resolve-review.test.mjs",
+      "tests/forge-qa-run.test.mjs",
+      "tests/forge-qa-run-review.test.mjs",
+      "tests/forge-evidence-qa-review.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R4: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R6": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R6: ",
+      "tests/forge-evidence-qa.test.mjs",
+      "tests/forge-summary-qa.test.mjs",
+      "tests/forge-qa-run.test.mjs",
+      "tests/forge-evidence-qa-review.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R6: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R11": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R11: ",
+      "tests/forge-evidence-qa.test.mjs",
+      "tests/forge-summary-qa.test.mjs",
+      "tests/forge-qa-run.test.mjs",
+      "tests/forge-evidence-qa-review.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R11: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R1": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R1: ",
+      "tests/forge-auto-qa.test.mjs",
+      "tests/build-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R1: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R2": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R2: ",
+      "tests/forge-auto-qa.test.mjs",
+      "tests/build-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R2: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R3": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R3: ",
+      "tests/forge-auto-qa.test.mjs",
+      "tests/build-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R3: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R7": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R7: ",
+      "tests/forge-auto-qa.test.mjs",
+      "tests/build-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R7: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
+  },
+  "R8": {
+    "type": "command",
+    "run": [
+      "node",
+      "--test",
+      "--test-name-pattern",
+      "^R8: ",
+      "tests/version-docs-qa.test.mjs"
+    ],
+    "expectExit": 0,
+    "expectStdout": "^(?=[\\s\\S]*^[ \\t]*(?:✔ |ok \\d+ - )R8: (?![^\\r\\n]*# (?:SKIP|TODO)))(?=[\\s\\S]*^[ℹ#] fail 0\\r?$)"
   }
 }

@@ -217,6 +217,38 @@ completion proof, applying the arc at every phase:
   the status, labels proof strength, checks CI on the PR head and writes
   `.a5c/forge/evidence.md`, `.a5c/forge/pr-body.md` and `.a5c/forge/evidence.result.json`. It
   always exits 0 — it reports, it doesn't block. Show its table at the final sign-off breakpoint.
+<!-- forge-qa:start -->
+- **Preview QA (opt-in).** Run `node scripts/forge-qa.mjs config`; only `"enabled": true` turns
+  it on. When QA is disabled, ignore this block: the 0.7.0 order is unchanged. When it is
+  enabled, this order replaces the sign-off-before-push order above (no preview exists before the
+  push). Copy `scripts/forge-qa*.mjs` from this plugin into the repo's `scripts/` and commit them.
+  1. Push the named branch and open the **draft PR** right after the evidence task.
+  2. `node scripts/forge-qa.mjs resolve --sha <full HEAD sha>`. It writes the local
+     `.a5c/forge/qa.resolve.json`, which is never committed. On a skip, run
+     `node scripts/forge-qa.mjs open-items`, commit `SKIPPED.md` and `.a5c/forge/qa.result.json`,
+     push, and go to step 6. A skip is ⚠️ with its reason, never a pass.
+  3. `node scripts/forge-qa.mjs routes --base <base> --out .a5c/forge/qa.routes.json`, then
+     `node scripts/forge-qa.mjs run --url <url> --routes-file .a5c/forge/qa.routes.json --sha <resolve's sha>`
+     (run requires `--sha`; both refuse a path outside `--cwd`). `.a5c/forge/qa.routes.json` is
+     local and never committed, like `qa.resolve.json`.
+  4. Verify QA findings with skeptics like reviewer findings: the top 8 by severity, LOW included,
+     at least one vote each. Findings beyond the top 8 count as failing, unverified, and still go
+     to Resolve. A majority "not real" with evidence (file:line | URL | screenshot) is recorded
+     with `forge-qa.mjs refute` only from the Verify step: write `{id, reason, evidence, votes}`
+     to a JSON file under `.a5c/` with the file-write tool, then run `--phase verify --input <file>`
+     (reason and evidence never go on a command line; refute deletes the file). Resolve the real
+     ones (route, viewport and screenshot cited; never edit tests), commit and push. QA then gets
+     at most one re-run (resolve → run → Verify), and there is no second Resolve.
+  5. Commit only the QA artifacts (`docs/pr/<slug>/qa/*.png`, `.a5c/forge/qa.result.json`), push,
+     then `node scripts/forge-qa.mjs verify-head --tested <testedSha>`. If it is not ok and the
+     re-run is unused, re-run once and check again.
+  6. Re-run the evidence script after the QA push and update the PR body from `pr-body.md`.
+  7. At the final sign-off breakpoint show the evidence table and `forge-qa.mjs table` together.
+  8. After the sign-off, run `gh pr ready` only with a green gate, verify-head ok and no failing
+     QA row; otherwise leave the draft PR with a comment giving the reason. A QA skip does not
+     block ready on its own, but a re-run that skips after a failing pass or a not-ok
+     verify-head never clears that failure: the PR stays draft.
+<!-- forge-qa:end -->
 - **Commit per step, push the named branch only, open the do-NOT-merge PR.** Build the body from
   `.a5c/forge/pr-body.md`: the repo's own `.github/PULL_REQUEST_TEMPLATE.md` with the Evidence
   section inserted (every repo section kept, an existing Evidence/Test section filled), plus a
