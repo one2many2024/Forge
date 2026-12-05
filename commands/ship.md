@@ -27,10 +27,10 @@ If the task portion is empty, ask the user for the task prompt and stop.
   `node "<this plugin>/scripts/forge-guard.mjs" --mark-unattended` and keep the printed
   `FORGE_UNATTENDED_RUN_ID`. The marker is `.a5c/forge/unattended`. It is git-ignored, and the
   guard ignores it once its mtime is over 6 hours old, which covers a crashed session.
-  If that step exits non-zero, or prints no `FORGE_UNATTENDED_RUN_ID` (for example outside a
-  git repo), **stop**: tell the user the marker could not be set, show its stderr line, and do
-  not invoke the Workflow, because an unattended run without the marker leaves the guard's asks
-  with nobody to answer them.
+  If that step exits non-zero (it exits 1 outside a git repo), or prints
+  no `FORGE_UNATTENDED_RUN_ID`, **stop**: tell the user the marker could not be set, show its
+  stderr line, and do not invoke the Workflow, because an unattended run without the marker
+  leaves the guard's asks with nobody to answer them.
   `forge-auto.js` never touches it; this command owns it.
 - **Agent-name check first.** In the main loop (the Workflow has no fs), run
   `node "<this plugin>/scripts/forge-agents-check.mjs"` and show its output verbatim. It prints

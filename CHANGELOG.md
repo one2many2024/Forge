@@ -118,6 +118,8 @@
   `[ "$VERCEL_ENV" != production ] && git diff --quiet "${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}" HEAD -- . ':(exclude)docs/pr/**' ':(exclude).a5c/**'`.
   Vercel: exit `0` skips the build, `1` builds. It runs in the Root Directory, so as written it is
   for a repo-root Root Directory; a monorepo uses `':(top)'` and `':(top,exclude)…'` pathspecs.
+- **`forge-guard.mjs --mark-unattended` outside a git repo exits 1** (owner amendment A3; it
+  exited 0 in 0.7.0 with only a stderr line). `commands/ship.md` stops on the non-zero exit.
 - **CI (owner amendment A1).** New `.github/workflows/ci.yml`, read-only (`contents: read`), no
   secrets: the `test` job runs `npm test` on pull requests and on pushes to main; the `browser-qa`
   job installs Playwright 1.58 + Chromium in CI only (`npm i --no-save`, so package.json keeps

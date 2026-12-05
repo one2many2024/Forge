@@ -765,11 +765,12 @@ test('R12: the CLI marks, refuses to clear another run, then clears its own', { 
   } finally { fs.rmSync(repo, { recursive: true, force: true }) }
 })
 
-test('R12: the CLI outside a git repo says so on stderr, writes nothing and exits 0', () => {
+// Owner amendment A3 (0.8.0 sign-off): outside a git repo --mark-unattended exits 1, not 0.
+test('R12: the CLI outside a git repo says so on stderr, writes nothing and exits 1', () => {
   const dir = plainDir()
   try {
     const r = runChild(['--mark-unattended'], { cwd: dir, env: childEnv({ GIT_CEILING_DIRECTORIES: path.dirname(dir) }) })
-    assert.equal(r.status, 0)
+    assert.equal(r.status, 1)
     assert.match(r.stderr, /forge-guard: not a git repo; unattended marker not set/)
     assert.ok(!fs.existsSync(path.join(dir, '.a5c')))
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
