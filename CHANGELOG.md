@@ -133,12 +133,14 @@
 - **Open items:**
   - Agent-driven interactive flows (clicking through forms, signing in) are out of scope for
     0.8.0: QA loads each route and records what the page does on its own.
-  - The frozen `tests/forge-qa-integration.test.mjs` fails with a real Playwright under Chromium
-    Local Network Access: a fulfilled preview document is in the public address space, so the
-    third-party requests to the second loopback origin are blocked in the browser. Production
-    previews are not affected. `tests/forge-qa-integration-lna.test.mjs` runs the same checks
-    with Local Network Access checks off for the test browser and passes 3/3 live with
-    Playwright 1.58.2.
+  - Closed at sign-off (owner amendment A2): the frozen `tests/forge-qa-integration.test.mjs`
+    failed with a real Playwright under Chromium Local Network Access (a fulfilled preview
+    document is in the public address space, so the third-party requests to the second loopback
+    origin were blocked in the browser; production previews are not affected). It now launches
+    with the same test-only Local Network Access-off arg as
+    `tests/forge-qa-integration-lna.test.mjs`, and both pass live with Playwright 1.58.2 (7/7).
+    The LNA file is kept for its extra checks (off-origin redirect is a first-party HIGH finding;
+    the 404 is recorded once).
   - Both integration files skip locally (Playwright is not a dependency); the CI job
     `browser-qa` runs them. Open until its first run is green.
 

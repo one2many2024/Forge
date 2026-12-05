@@ -23,6 +23,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const HEADER = 'x-vercel-protection-bypass'
 const SECRET = 'integration-secret-7d41'
 const SHA = '02cf082efa4d195bd57c6ce2d9bb30bb5440c349'
+// Owner amendment A2: test-only, through main's deps.launchArgs seam. A fulfilled preview document
+// is in Chromium's public address space, so Local Network Access would block the third-party
+// requests to the second 127.0.0.1 origin before they leave the browser. Production is unaffected.
+const LNA_OFF = ['--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessChecks']
 
 const requireFromForge = createRequire(join(ROOT, 'package.json'))
 function resolvePlaywright() {
@@ -86,6 +90,7 @@ before(async () => {
   const code = await main(['run', '--url', previewOrigin, '--routes-file', rf, '--sha', SHA, '--branch', 'feat/int', '--cwd', cwd], {
     env: { VERCEL_AUTOMATION_BYPASS_SECRET: SECRET },
     resolveModule: (name) => requireFromForge(name),
+    launchArgs: LNA_OFF,
     stdout: (s) => { stdout += s },
     stderr: () => {},
   })

@@ -1,16 +1,20 @@
 // Item 2 of Forge 0.8.0 (Preview QA): the real-browser bypass test, with Chromium's Local
 // Network Access checks turned off for the test browser only.
 //
-// Why this file exists next to the frozen tests/forge-qa-integration.test.mjs: with a bypass
+// Why this launch arg: with a bypass
 // secret set, every preview-origin request (the document included) is answered through
 // route.fetch + route.fulfill. A fulfilled document has no remote IP address, so Chromium puts
 // it in the PUBLIC address space; the third-party requests go to the network through
 // route.continue and land on 127.0.0.1 (LOOPBACK). Local Network Access then blocks every one
 // of them before it leaves the browser ("Permission was denied for this request to access the
 // `loopback` address space"), so the "other" server never sees /lib.js, /pixel.png or /data and
-// the frozen test's "was requested on the other origin" assertion fails. Without a secret the
+// a "was requested on the other origin" assertion fails. Without a secret the
 // document is served by the network and nothing is blocked. A real preview is public and its
 // third parties are public, so production is not affected; only a two-loopback-origin fixture is.
+//
+// Owner amendment A2 gave tests/forge-qa-integration.test.mjs the same arg; this file is kept
+// because it also asserts what that one does not: the off-origin redirect is a first-party HIGH
+// finding, and the 404 is recorded exactly once.
 //
 // The workaround is test-only: main's deps.launchArgs (a test seam) launches Chromium with
 // --disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessChecks. Like the frozen file,
