@@ -154,3 +154,11 @@ test('A1: browser-qa requires a non-zero pass count and no todo, not only zero s
     assert.ok(r.indexOf(check) > qa, `${check} must run after the test step`)
   }
 })
+
+// ubuntu-latest moved to Ubuntu 26.04, where Playwright 1.58.2 has no Chromium build
+// (`npx playwright install --with-deps chromium` fails there; seen on PR #6's first run).
+// @mutation-verified: setting browser-qa back to `runs-on: ubuntu-latest` fails this test; restored, it passes.
+test('A1: browser-qa runs on ubuntu-24.04, a runner Playwright 1.58.2 supports', () => {
+  const block = job(read(WORKFLOW), 'browser-qa')
+  assert.match(block, /^\s*runs-on: ubuntu-24\.04$/m)
+})

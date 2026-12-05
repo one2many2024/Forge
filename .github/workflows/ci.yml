@@ -24,7 +24,8 @@ jobs:
   # repo root (Forge has zero dependencies, X5). This job installs Playwright + Chromium in CI
   # only: --no-save leaves package.json untouched, and the files resolve it from ./node_modules.
   browser-qa:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is Ubuntu 26.04, where Playwright 1.58.2 ships no Chromium build.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:

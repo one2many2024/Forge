@@ -124,11 +124,12 @@
   exited 0 in 0.7.0 with only a stderr line). `commands/ship.md` stops on the non-zero exit.
 - **CI (owner amendment A1).** New `.github/workflows/ci.yml`, read-only (`contents: read`), no
   secrets: the `test` job runs `npm test` on pull requests and on pushes to main; the `browser-qa`
-  job installs exactly `playwright@1.58.2` + Chromium in CI only (`npm i --no-save`, so
+  job (pinned to `ubuntu-24.04`: Playwright 1.58.2 has no Chromium for the Ubuntu 26.04 that
+  `ubuntu-latest` now is) installs exactly `playwright@1.58.2` + Chromium in CI only (`npm i --no-save`, so
   package.json keeps zero dependencies, X5) and runs both Playwright integration files, failing
   unless the TAP summary shows `# skipped 0`, `# todo 0` and a non-zero `# pass`. Every
   `actions/checkout` step sets `persist-credentials: false`. It first runs on this PR's push.
-- **Tests:** `node --test` runs 914 tests (605 in 0.7.0): 907 pass, 7 skipped, 0 fail on
+- **Tests:** `node --test` runs 915 tests (605 in 0.7.0): 908 pass, 7 skipped, 0 fail on
   Windows and on Linux (WSL Ubuntu, Node 22). The 7 skips are the two Playwright integration
   files, which CI's `browser-qa` job runs (7/7 pass live locally with Playwright 1.58.2). New:
   `forge-qa-resolve`, `forge-qa-run`, `forge-qa-table`, `forge-qa-integration`,
