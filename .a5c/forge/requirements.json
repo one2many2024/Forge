@@ -1,76 +1,396 @@
 {
-  "frozenAt": "2026-12-04T18:56:48.816Z",
-  "frozenCommit": "3e0216824167ad8c7365a3d10aadaae0a9621b19",
+  "frozenAt": "2026-12-13T18:47:26.660Z",
+  "frozenCommit": "0d2822486e871b3c23ed73a6f6d15df0c50dd5c7",
   "source": "task-prompt",
   "requirements": [
     {
       "id": "R1",
-      "text": "R1 Preview QA is off unless `qa.enabled`. With it off, both flows' phase order is unchanged from 0.7.0.",
+      "text": "WS-II1: Ground truth — `workflows/forge-auto.js`: Review → Verify (skeptic votes, top 8 by severity, majority refutes, around `:624`) → Resolve; `commands/build.md` matches.",
       "origin": "prompt"
     },
     {
       "id": "R2",
-      "text": "R2 QA runs only after the branch is pushed, against a preview built from the PR head SHA.",
+      "text": "WS-II1: Ground truth — `scripts/forge-qa-findings.mjs`, `forge-evidence.mjs` (the agent declares the location, the script computes the status), `forge-summary.mjs`.",
       "origin": "prompt"
     },
     {
       "id": "R3",
-      "text": "R3 Its findings go through skeptic verification and the resolve loop, with at most one re-run of QA after fixes.",
+      "text": "WS-II1: Ground truth — No runtime dependencies; keep it that way.",
       "origin": "prompt"
     },
     {
       "id": "R4",
-      "text": "R4 Every skip path reports ⚠️ with a reason, adds an open item (except \"not configured\") and never a pass.",
+      "text": "WS-II1: Ground truth — Method source: `anthropics/claude-quickstarts` `pr-review-crew/GUIDE.md` (MIT), sections \"Prove each bug\", \"The skeptic\", \"Fix the code\", \"Review the fix\", \"Repair a failed fix\". Adapt it; copy no prompts; credit it in README and CHANGELOG.",
       "origin": "prompt"
     },
     {
       "id": "R5",
-      "text": "R5 The bypass secret never appears in argv, on disk, in traces or in any output.",
+      "text": "WS-II1: Design — **Which findings get proved:** bug-class CRITICAL/HIGH/MEDIUM from the code, security, typescript, silent-failure, database and ui (functional) reviewers. Performance, cleanup and design findings keep the vote path, labelled `voted`, never `proven`. Cap with `prove.max` (default 8, by severity); over the cap → listed as `not proved (over cap)`.",
       "origin": "prompt"
     },
     {
       "id": "R6",
-      "text": "R6 Screenshots are committed under `docs/pr/<branch-slug>/qa/`, and the `qa` evidence type is computed by `forge-evidence.mjs`.",
+      "text": "WS-II1: Design — **Prove** (new phase, between Review and Verify): a verifier writes one test in the repo's own framework and conventions. `scripts/forge-prove.mjs` then:",
       "origin": "prompt"
     },
     {
       "id": "R7",
-      "text": "R7 The PR stays a draft until QA finishes, and is marked ready only with a green gate.",
+      "text": "WS-II1: Design — **Worth fixing:** a 1–5 score with a reason. Below `prove.minScore` (default 3) → `set aside (proven, low value)`, listed.",
       "origin": "prompt"
     },
     {
       "id": "R8",
-      "text": "R8 The version is 0.8.0, and the CHANGELOG, README and help match the code.",
+      "text": "WS-II1: Design — **Fix:** the fixer fixes the cause, and the proof test then passes with the gate green. A **fix-breaker** asks: does it fix the class, what did it break nearby, does the test still test the bug? It may add one failing test. One repair round, then `proven, fix failed` as an open item. Passing proof tests stay in the PR as regression tests (deduped).",
       "origin": "prompt"
     },
     {
       "id": "R9",
-      "text": "The bypass header is added only to requests whose origin exactly equals the resolved preview origin (never via extraHTTPHeaders); third-party requests and cross-origin redirects never receive it, proven on a two-origin local fixture.",
-      "origin": "plan"
+      "text": "WS-II1: Design — **Outputs:**",
+      "origin": "prompt"
     },
     {
       "id": "R10",
-      "text": "When GitHub confirms a successful deployment for the PR head SHA, QA runs on that deployment's own URL; a previewUrl template is used only when a qa.shaProbe confirms the head SHA, otherwise QA is skipped with \"cannot confirm preview is built from <sha>\".",
-      "origin": "plan"
+      "text": "WS-II1: Design — evidence proof type `finding`: ✅ proven and fixed, ❌ proven and not fixed, ⚠️ voted or not reproduced, computed by the script;",
+      "origin": "prompt"
     },
     {
       "id": "R11",
-      "text": "A QA finding can be refuted only through `forge-qa.mjs refute` with --evidence and --votes from the Verify phase; refuted rows render as \"pass · n refuted\" with reasons, never a plain pass; third-party-origin findings are LOW and do not fail a row unless qa.strictThirdParty.",
-      "origin": "plan"
+      "text": "WS-II1: Design — summary line `Findings: N raised · P proven · F fixed · S set aside · V voted (R refuted)`;",
+      "origin": "prompt"
     },
     {
       "id": "R12",
-      "text": "`forge-qa.mjs verify-head --tested <sha>` gates marking the PR ready: the tested SHA must be an ancestor of HEAD and the diff since it must touch only the exact QA-artifact allowlist.",
-      "origin": "plan"
+      "text": "WS-II1: Design — a PR row per proven finding: `file:line`, test name, fix commit, score.",
+      "origin": "prompt"
     },
     {
       "id": "R13",
-      "text": "QA uses the Playwright library only, never the target repo's Playwright config or test runner; qa.result.json carries an explicit ran/skipped status and reason, and zero routes is a skip.",
-      "origin": "plan"
+      "text": "WS-II1: Tests (`node --test`, no network) — prove: twice-failing → proven; flaky → not reproduced; import error → invalid; failing control → invalid; CRLF output.",
+      "origin": "prompt"
     },
     {
       "id": "R14",
-      "text": "Changed UI files that do not map to a visited route are listed as not covered by preview QA.",
+      "text": "WS-II1: Tests (`node --test`, no network) — The cap and ordering.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R15",
+      "text": "WS-II1: Tests (`node --test`, no network) — `minScore` at its boundary.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R16",
+      "text": "WS-II1: Tests (`node --test`, no network) — The `finding` evidence type, ignoring any agent-set status.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R17",
+      "text": "WS-II1: Tests (`node --test`, no network) — Phase order Review → Prove → Verify → Resolve in both flows; with `prove.enabled: false` it equals 0.8.0 (parity, mutation-verified).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R18",
+      "text": "WS-II1: Tests (`node --test`, no network) — The summary line, including zero proven.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R19",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **Arms:**",
+      "origin": "prompt"
+    },
+    {
+      "id": "R20",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **Baseline:** `claude -p \"<statement>\"` with Forge's top model, the same effort and the same permission mode. The only instruction: implement this, make sure it builds and its tests pass, commit.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R21",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **Forge:** `/forge:ship`.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R22",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **Optional ablation:** Forge `--no-review` (battery and Prove off).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R23",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **Primary metric:** **first-run success**. The hidden tests pass AND the pre-existing suite passes AND build, lint and typecheck pass.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R24",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **Secondary metrics:**",
+      "origin": "prompt"
+    },
+    {
+      "id": "R25",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — hidden-test pass rate;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R26",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — regressions;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R27",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **success within 3 sessions:** up to 2 follow-ups given only visible signals (the repo's own command output, never the hidden tests);",
+      "origin": "prompt"
+    },
+    {
+      "id": "R28",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — cost and wall time, for the first run and cumulatively to success;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R29",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **cost per successful task**;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R30",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — findings proven and fixed (Forge arm);",
+      "origin": "prompt"
+    },
+    {
+      "id": "R31",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — blinded, model-graded quality, from a different model family where possible, always labelled model-graded.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R32",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **Statistics:** `n` repeats per task × arm (default 3); paired per task; 95% bootstrap CI (10,000 resamples, fixed seed).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R33",
+      "text": "WS-II2: A. Pre-register. Commit `bench/PROTOCOL.md` before any run; its hash goes into every result file. It defines — **Exclusions:** infrastructure failures only, re-run once and logged.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R34",
+      "text": "WS-II2: Real merged PRs from **≥4** permissively licensed TS/JS repos, pinned by SHA. The repo is reset to the PR's **parent**; the statement is written from the issue or description, **not the diff**; the hidden tests are the PR's added or changed tests, kept outside the working tree.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R35",
+      "text": "WS-II2: Plus a Next.js + Supabase fixture app (`bench/fixtures/`) with 6 authored tasks: an auth'd API route, an RLS policy, a migration, a validated form, a background job, a bugfix. Their hidden tests are frozen before any run.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R36",
+      "text": "WS-II2: Mix: features ~40%, bugfixes ~30%, refactors ~15%, security-sensitive ~15%. Size buckets S/M/L by files changed.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R37",
+      "text": "WS-II2: Record merge dates and model IDs, and report the tasks merged after the training cutoff separately.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R38",
+      "text": "WS-II2: C. Runner (`bench/run.mjs`) — A fresh copy at the parent SHA for every run; hidden tests absent; network limited to the package registry and the Anthropic API where the OS allows it (record it where not).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R39",
+      "text": "WS-II2: C. Runner (`bench/run.mjs`) — **`FORGE_BENCH=1`:** no push, PR, Preview QA or CI wait. It must not be settable from `.a5c/forge.json` (test it).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R40",
+      "text": "WS-II2: C. Runner (`bench/run.mjs`) — Cost comes from transcript usage × a **pinned** `bench/prices.json` (dated, never re-priced), with the same accounting for both arms.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R41",
+      "text": "WS-II2: C. Runner (`bench/run.mjs`) — Output `bench/results/<date>/runs.jsonl`, one line per run: task, arm, repeat, success, pass rate, regressions, cost, time, model IDs, protocol hash, Forge and Claude Code versions.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R42",
+      "text": "WS-II2: Pilot: 3 tasks × 2 arms × 1 repeat.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R43",
+      "text": "WS-II2: Estimate the full-run cost from the pilot.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R44",
+      "text": "WS-II2: **STOP: Eli chooses the scope and the budget cap.** `--budget-usd` stops cleanly at the cap, with partial results marked partial. The full run uses Eli's key.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R45",
+      "text": "WS-II2: The first published numbers go in a follow-up commit, generated by `analyze.mjs` and never hand-edited.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R46",
+      "text": "WS-II2: F. Per-run Value block (`forge-summary.mjs`), in two separate parts — **Measured in this run:** cost and time; findings proven and fixed; gate failures fixed before the push; regressions caught.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R47",
+      "text": "WS-II2: F. Per-run Value block (`forge-summary.mjs`), in two separate parts — **Expected compared to not using Forge** (benchmark, never presented as a measurement of this run):",
+      "origin": "prompt"
+    },
+    {
+      "id": "R48",
+      "text": "WS-II2: F. Per-run Value block (`forge-summary.mjs`), in two separate parts — this run's bucket: first-run success and cost per successful task with and without Forge, with the CI;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R49",
+      "text": "WS-II2: F. Per-run Value block (`forge-summary.mjs`), in two separate parts — \"≈ $X more/less than a plain session for a task this size\", labelled **estimate**;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R50",
+      "text": "WS-II2: F. Per-run Value block (`forge-summary.mjs`), in two separate parts — no benchmark file, or fewer than 5 tasks in the bucket → `No benchmark data for this task size yet`, with **no numbers**.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R51",
+      "text": "WS-II2: Tests (`node --test`, no network) — analyze: a golden bootstrap result at a fixed seed; paired differences; cost per success when there are zero successes (shown as \"—\", never ∞ or NaN); bucket tables; the after-cutoff split.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R52",
+      "text": "WS-II2: Tests (`node --test`, no network) — runner: hidden tests absent during a run; bench mode not settable from config; budget cap → partial results; the infrastructure re-run happens once.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R53",
+      "text": "WS-II2: Tests (`node --test`, no network) — `analyze.mjs` rejects a protocol-hash mismatch.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R54",
+      "text": "WS-II2: Tests (`node --test`, no network) — Value block: the two parts are separate; no unlabeled number in the expected part; no data → no numbers; a bucket under 5 → no numbers; parity with 0.9.0 plus the one line when there is no data (mutation-verified).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R55",
+      "text": "WS-II3: Clone `anthropics/claude-plugins-official` and pin it. For `code-review`, `pr-review-toolkit`, `feature-dev`, `claude-security`, `security-guidance` and `ralph-loop`, record in `docs/COMPARISON.md` what each does and doesn't do, citing `path@SHA` (nothing from memory or descriptions alone).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R56",
+      "text": "WS-II3: README, right after the tagline: a \"How Forge differs\" table on concrete capabilities (plan gate, TDD, review battery, proven findings, full gate, evidence, do-not-merge PR, Preview QA, gap audit, run summary + Value). Then one sentence with **only** the committed benchmark numbers, even unflattering ones.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R57",
+      "text": "WS-II3: **babysitter** prerequisite: put it on the README's first screen with its install command, in the `plugin.json` description, and as a `/forge:help` check (currently it is first mentioned around `README.md:692`).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R58",
+      "text": "WS-II3: `docs/DIRECTORY-SUBMISSION.md`:",
+      "origin": "prompt"
+    },
+    {
+      "id": "R59",
+      "text": "WS-II3: 4. `docs/DIRECTORY-SUBMISSION.md` — manifest and structure checked against `plugins/example-plugin`;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R60",
+      "text": "WS-II3: 4. `docs/DIRECTORY-SUBMISSION.md` — license;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R61",
+      "text": "WS-II3: 4. `docs/DIRECTORY-SUBMISSION.md` — `forge` slug collision search (record the result);",
+      "origin": "prompt"
+    },
+    {
+      "id": "R62",
+      "text": "WS-II3: 4. `docs/DIRECTORY-SUBMISSION.md` — the exact form text;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R63",
+      "text": "WS-II3: 4. `docs/DIRECTORY-SUBMISSION.md` — **don't submit**: Eli submits at claude.ai/directory/manage.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R64",
+      "text": "WS-II3: Tests — The prerequisite block comes before the first `##`.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R65",
+      "text": "WS-II3: Tests — The description mentions babysitter.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R66",
+      "text": "WS-II3: Tests — Every README benchmark number exists in `docs/benchmark-summary.json` (mutation-verified).",
+      "origin": "prompt"
+    },
+    {
+      "id": "R67",
+      "text": "WS-II3: Tests — Every `COMPARISON.md` row has an `@sha`.",
+      "origin": "prompt"
+    },
+    {
+      "id": "R68",
+      "text": "Final-II: PR description — this PR's own Evidence section, generated by the script (dogfood);",
+      "origin": "prompt"
+    },
+    {
+      "id": "R69",
+      "text": "Final-II: PR description — one section per WS;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R70",
+      "text": "Final-II: PR description — the pilot results and the full-run estimate;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R71",
+      "text": "Final-II: PR description — the ledger link;",
+      "origin": "prompt"
+    },
+    {
+      "id": "R72",
+      "text": "Final-II: PR description — \"No Supabase action needed for this branch.\"",
+      "origin": "prompt"
+    },
+    {
+      "id": "R73",
+      "text": "tests/version-docs.test.mjs CURRENT is bumped with each release (0.9.0, 0.9.1, 0.10.0).",
+      "origin": "plan"
+    },
+    {
+      "id": "R74",
+      "text": "prove.* options reach forge-auto.js through the same config-agent path as qa (forge-auto.js cannot read .a5c/forge.json), plus args.",
+      "origin": "plan"
+    },
+    {
+      "id": "R75",
+      "text": "A proof test must state the assertion tied to the finding, its control must pass at the base commit, and generated tests run isolated from the host (cross-model objection, accepted).",
+      "origin": "plan"
+    },
+    {
+      "id": "R76",
+      "text": "Benchmark runs execute untrusted repo code only inside an isolated container with a scoped API key; this exception to rule 7 is put to the owner at the budget breakpoint (cross-model objection, accepted).",
+      "origin": "plan"
+    },
+    {
+      "id": "R77",
+      "text": "Benchmark analysis bootstraps at the task level, randomises arm order, and validates frozen hidden tests (each fails at the parent and passes at the merged PR) before any run (cross-model objection, accepted).",
+      "origin": "plan"
+    },
+    {
+      "id": "R78",
+      "text": "WS-II3 steps 1, 3 and 4 (comparison, babysitter prerequisite up front, directory checklist) ship as 0.9.1 without benchmark numbers; only the README benchmark sentence waits for published results (owner decision P5).",
       "origin": "plan"
     }
   ]
