@@ -230,22 +230,17 @@ async function run() {
   // -- Plan -----------------------------------------------------------------
   phase('Plan')
   const plan = await A(
-    `PLAN phase of an autonomous forge run. Task:\n\n${task}\n\nDo a REUSE-AUDIT first ` +
-    `(existing migrations, routes, env vars, deps — flag anything already on ${baseBranch}). ` +
-    `Then a concrete plan: files to touch, whether it needs tests, any migration. Branch from ` +
-    `${baseBranch} as feat/… or fix/…. Return the plan as text.`,
+    `PLAN phase of an autonomous forge run. Task:\n\n${task}\n\nDo a REUSE-AUDIT first (existing migrations, routes, env vars, deps — flag anything already on ${baseBranch}). ` +
+    `Then a concrete plan: files to touch, whether it needs tests, any migration. Branch from ${baseBranch} as feat/… or fix/…. Return the plan as text.`,
     { phase: 'Plan', label: 'plan' },
   )
   if (aborted) return finish(null, { green: false, summary: 'aborted before implement' }, [], 0, plan)
   // -- Freeze the requirements BEFORE implementation. No human is present, so the list comes from the repo's
   // acceptance spec or the task prompt only — never from the plan.
   const frozen = await A(
-    `FREEZE the requirements (forwarder only — do not edit, reword or add any). Write the task ` +
-    `below VERBATIM to a temp file, then run ${EVIDENCE_RUNNER} \`freeze --base ${baseBranch} ` +
-    `--prompt-file <that file>\` (it uses the repo's acceptance spec instead when one applies). Do ` +
-    `NOT pass --plan-file and NEVER --force. Commit .a5c/forge/requirements.json as the FIRST ` +
-    `commit on the new working branch, before any test or implementation. Return frozen ` +
-    `(exit 0), the source it printed and the requirement ids.\n\nTASK:\n${task}`,
+    `FREEZE the requirements (forwarder only — do not edit, reword or add any). Write the task below VERBATIM to a temp file, then run ${EVIDENCE_RUNNER} \`freeze --base ${baseBranch} ` +
+    `--prompt-file <that file>\` (it uses the repo's acceptance spec instead when one applies). Do NOT pass --plan-file and NEVER --force. Commit .a5c/forge/requirements.json as the FIRST ` +
+    `commit on the new working branch, before any test or implementation. Return frozen (exit 0), the source it printed and the requirement ids.\n\nTASK:\n${task}`,
     { phase: 'Plan', label: 'freeze', schema: FREEZE_SCHEMA },
   )
   const frozenIds = frozen && Array.isArray(frozen.ids) ? frozen.ids : []
@@ -255,10 +250,8 @@ async function run() {
   let objectionsBlock = ''
   if (codexMode !== 'off' && !aborted) {
     const pc = await A(
-      `Cross-model PLAN CHALLENGE (forwarder only — form no opinion of your own). Write the plan ` +
-      `below verbatim to a temp file, then run ${CODEX_RUNNER} with ` +
-      `\`--mode plan --plan-file <that file>\`. It prints ONE JSON envelope and always exits 0. ` +
-      `Return its status as codexStatus, its backend as codexBackend ("none" if null), its reason ` +
+      `Cross-model PLAN CHALLENGE (forwarder only — form no opinion of your own). Write the plan below verbatim to a temp file, then run ${CODEX_RUNNER} with ` +
+      `\`--mode plan --plan-file <that file>\`. It prints ONE JSON envelope and always exits 0. Return its status as codexStatus, its backend as codexBackend ("none" if null), its reason ` +
       `as codexReason ("" if null) and its objections VERBATIM. Never print env vars or keys.\n\nPLAN:\n${plan}`,
       { phase: 'Plan', label: 'plan-challenge:codex', schema: PLAN_CHALLENGE_SCHEMA },
     )
@@ -278,25 +271,18 @@ async function run() {
   // -- Implement (TDD-first UNLESS the change is trivial) --------------------
   phase('Implement')
   await A(
-    `Implement the task on a new branch off ${baseBranch}. TDD-first (author tests from the ` +
-    `contract, confirm RED, implement to GREEN) UNLESS the change is trivial (comment/doc/config ` +
-    `only) — then no tests. Read before write; scope edits to the live path. Write any migration ` +
-    `additively (IF NOT EXISTS) but DO NOT apply it to prod. EVIDENCE: for each frozen ` +
-    `requirement in .a5c/forge/requirements.json${frozenIds.length ? ` (${frozenIds.join(', ')})` : ''}, ` +
-    `record in .a5c/forge/evidence.json WHERE its proof is — {type:"test"|"e2e", file, name, ` +
-    `mocked} | {type:"command", run:[argv…], expectExit, expectStdout} | {type:"manual"|"skip", ` +
-    `reason} — and NEVER a status: forge-evidence.mjs re-runs every proof and computes it. Never ` +
+    `Implement the task on a new branch off ${baseBranch}. TDD-first (author tests from the contract, confirm RED, implement to GREEN) UNLESS the change is trivial (comment/doc/config ` +
+    `only) — then no tests. Read before write; scope edits to the live path. Write any migration additively (IF NOT EXISTS) but DO NOT apply it to prod. EVIDENCE: for each frozen ` +
+    `requirement in .a5c/forge/requirements.json${frozenIds.length ? ` (${frozenIds.join(', ')})` : ''}, record in .a5c/forge/evidence.json WHERE its proof is — {type:"test"|"e2e", file, name, ` +
+    `mocked} | {type:"command", run:[argv…], expectExit, expectStdout} | {type:"manual"|"skip", reason} — and NEVER a status: forge-evidence.mjs re-runs every proof and computes it. Never ` +
     `edit requirements.json. Plan:\n\n${plan}${objectionsBlock}`,
     { phase: 'Implement', label: 'implement' },
   )
   // -- Scope: changed-file set, TOUCHES_* flags + repo signals, and a TRIVIAL judgement --
   const scope = await A(
-    `Run \`bash scripts/forge-scope.sh ${baseBranch}\` (copy it from this plugin into scripts/ ` +
-    `first if absent). Return its changed-file set and flags. Copy TOUCHES_DB, TOUCHES_API, ` +
-    `TOUCHES_AUTH, TOUCHES_PERF, TOUCHES_UI, HAS_RTL and HAS_I18N exactly from the script output ` +
-    `(1 → true, 0 → false); do not judge any flag yourself. Also return \`branch\` = the output ` +
-    `of \`git rev-parse --abbrev-ref HEAD\` (the branch implement created — NOT ${baseBranch}), ` +
-    `and trivial=true ONLY if the whole diff is comment/doc/config with zero ` +
+    `Run \`bash scripts/forge-scope.sh ${baseBranch}\` (copy it from this plugin into scripts/ first if absent). Return its changed-file set and flags. Copy TOUCHES_DB, TOUCHES_API, ` +
+    `TOUCHES_AUTH, TOUCHES_PERF, TOUCHES_UI, HAS_RTL and HAS_I18N exactly from the script output (1 → true, 0 → false); do not judge any flag yourself. Also return \`branch\` = the output ` +
+    `of \`git rev-parse --abbrev-ref HEAD\` (the branch implement created — NOT ${baseBranch}), and trivial=true ONLY if the whole diff is comment/doc/config with zero ` +
     `logic/type/test/behaviour change.`,
     { phase: 'Implement', label: 'scope', schema: SCOPE_SCHEMA },
   )
@@ -332,12 +318,9 @@ async function run() {
     const roundFindings = (await parallel(roundReviewers.map((r) => () => {
       if (r === 'codex-reviewer') {
         return A(
-          `${onBranch}codex-reviewer (cross-model FORWARDER — form no opinion of your own). Write these ` +
-          `changed files, one per line, to a temp file:\n${scopeLine}\n\nThen run ${CODEX_RUNNER} with ` +
-          `\`--mode review --base ${baseBranch} --files-from <that file>\`. It prints ONE JSON envelope ` +
-          `and always exits 0. Return its findings VERBATIM (severity, file, line, summary — no ` +
-          `adding, editing, re-ranking or dropping), its status as codexStatus, its backend as ` +
-          `codexBackend ("none" if null) and its reason as codexReason ("" if null). On any non-ok ` +
+          `${onBranch}codex-reviewer (cross-model FORWARDER — form no opinion of your own). Write these changed files, one per line, to a temp file:\n${scopeLine}\n\nThen run ${CODEX_RUNNER} with ` +
+          `\`--mode review --base ${baseBranch} --files-from <that file>\`. It prints ONE JSON envelope and always exits 0. Return its findings VERBATIM (severity, file, line, summary — no ` +
+          `adding, editing, re-ranking or dropping), its status as codexStatus, its backend as codexBackend ("none" if null) and its reason as codexReason ("" if null). On any non-ok ` +
           `status return an EMPTY findings array. Never print env vars or keys.`,
           { phase: 'Review', label: 'review:codex-reviewer', schema: CODEX_SCHEMA, agentType: agentTypeFor(r) },
         ).then((x) => {
@@ -375,8 +358,7 @@ async function run() {
       if (n === 0 || aborted) return Promise.resolve({ ...f, real: false, votes: 0 }) // LOW is not worth a vote
       return parallel(Array.from({ length: n }, (_, i) => () =>
         A(
-          `${onBranch}Adversarially verify — try to REFUTE with evidence (cite file:line). Default real=false ` +
-          `if uncertain.\n${f.severity} ${f.file}:${f.line} — ${f.summary}\n(skeptic ${i + 1})`,
+          `${onBranch}Adversarially verify — try to REFUTE with evidence (cite file:line). Default real=false if uncertain.\n${f.severity} ${f.file}:${f.line} — ${f.summary}\n(skeptic ${i + 1})`,
           { phase: 'Verify', label: `verify:${f.file}:${f.line}`, schema: VERDICT_SCHEMA },
         ),
       )).then((votes) => {
@@ -408,8 +390,7 @@ async function run() {
   let repairs = 0
   while (repairs <= MAX_GATE_REPAIRS && !aborted) {
     fast = (await A(
-      `${onBranch}Run the FAST gate through \`bash scripts/gate-summary.sh "<label>" "<command>"\`: lint, ` +
-      `tsc (tsconfig.ci if present), and unit tests. Report PASS/failing-excerpt per gate. Return ` +
+      `${onBranch}Run the FAST gate through \`bash scripts/gate-summary.sh "<label>" "<command>"\`: lint, tsc (tsconfig.ci if present), and unit tests. Report PASS/failing-excerpt per gate. Return ` +
       `green=true only if ALL passed for real (a skip is NOT a pass). Do NOT run build or e2e here.`,
       { phase: 'Gate', label: `gate:fast-${repairs}`, schema: GATE_SCHEMA },
     )) || { green: false, summary: 'aborted' }
@@ -417,8 +398,7 @@ async function run() {
     repairs += 1
     if (repairs > MAX_GATE_REPAIRS) break
     await A(
-      `${onBranch}The FAST gate is RED. Fix SOURCE only. NEVER edit tests/specs, and do NOT touch e2e. If the ` +
-      `failure is pre-existing or flaky rather than caused by this change (verify with ` +
+      `${onBranch}The FAST gate is RED. Fix SOURCE only. NEVER edit tests/specs, and do NOT touch e2e. If the failure is pre-existing or flaky rather than caused by this change (verify with ` +
       `git log ${baseBranch}..HEAD), STOP and report it instead of forcing green.\n${fast.summary}`,
       { phase: 'Gate', label: `gate:repair-${repairs}` },
     )
@@ -429,8 +409,7 @@ async function run() {
   const needSlow = !trivial && fast.green && (flags.TOUCHES_UI || flags.TOUCHES_API) && !aborted && budget.spent() < MAX_BUDGET
   if (needSlow) {
     slow = (await A(
-      `${onBranch}Run the SLOW gate ONCE (no repair loop): build, e2e (Playwright), and any Supabase/RALPH ` +
-      `checks, each via gate-summary.sh. Return green + a summary. Do NOT edit tests to pass.`,
+      `${onBranch}Run the SLOW gate ONCE (no repair loop): build, e2e (Playwright), and any Supabase/RALPH checks, each via gate-summary.sh. Return green + a summary. Do NOT edit tests to pass.`,
       { phase: 'Gate', label: 'gate:slow', schema: GATE_SCHEMA },
     )) || { green: false, summary: 'aborted' }
   }
@@ -447,8 +426,7 @@ async function run() {
   phase('Evidence')
   const evidencePrompt =
     `${onBranch}Run ${EVIDENCE_RUNNER} \`--base ${baseBranch}${branch ? ` --branch ${branch}` : ''}\` ` +
-    `(forwarder only — it always exits 0). Then read .a5c/forge/evidence.result.json and return its ` +
-    `\`branch\`, its \`counts\` VERBATIM and \`ci.ran\` as ciRan. Do not edit evidence.json, ` +
+    `(forwarder only — it always exits 0). Then read .a5c/forge/evidence.result.json and return its \`branch\`, its \`counts\` VERBATIM and \`ci.ran\` as ciRan. Do not edit evidence.json, ` +
     `requirements.json or any test to change a result.`
   // runEvidence(label) → the guarded evidence, or null when the agent returned nothing.
   const runEvidence = async (label) => {
