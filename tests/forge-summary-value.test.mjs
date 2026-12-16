@@ -3,6 +3,15 @@
 //   Expected compared to not using Forge: from docs/benchmark-summary.json for this run's size
 //   bucket, every number labelled (benchmark) or estimate; no file or a bucket under 5 tasks ->
 //   "No benchmark data for this task size yet" and no numbers.
+//
+// @mutation-verified (2026-12-16, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - forge-summary.mjs: `L.push(...(await valueLines()))` removed: 2 failed, "R54: forge-summary with no benchmark data
+//   equals 0.9.0 plus exactly the one Value line (after Findings)" and "R46/R48: forge-summary prints the full block ...".
+// - forge-value.mjs: MIN_TASKS 5 -> 4: 1 failed, "R50/R54: a bucket with fewer than 5 tasks -> the no-data line and no numbers".
+// - forge-value.mjs: the "(benchmark)" label dropped from the first-run success line: 1 failed, "R54: no unlabeled number
+//   in the expected part — every line with a digit says benchmark or estimate".
+// - forge-value.mjs: the pilot/partial check removed: 1 failed, "R50: a published file without this size bucket, or a
+//   pilot file, gives no numbers either".
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
