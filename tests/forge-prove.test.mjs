@@ -1,0 +1,372 @@
+// WS-II1 (0.9.0) — proven findings: scripts/forge-prove.mjs, the pure helpers and the CLI.
+//
+// The method is adapted from anthropics/claude-quickstarts pr-review-crew/GUIDE.md (MIT,
+// e8af19b80b483eb805b54e1559a3498a32006535), sections "Prove each bug", "The skeptic", "Fix the
+// code", "Review the fix" and "Repair a failed fix". No prompt or code was copied.
+//
+// Requirement ids: R5 (which findings get proved, the cap), R6/R13 (prove: twice-failing → proven,
+// flaky → not reproduced, import error → invalid, failing control → invalid, CRLF output), R7/R15
+// (worth fixing, minScore at its boundary), R75 (the assertion tied to the finding, the control
+// at the base commit, runs isolated from the host environment), R11/R18 (the summary line).
+// Zero dependencies, no network: every repo below is a temp git repo, every test run is node --test.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const SCRIPT = path.join(ROOT, 'scripts', 'forge-prove.mjs')
+const P = await import(pathToFileURL(SCRIPT).href)
+const NODE = process.execPath
+
+// ── classifyRun: what one run of the proof test says ─────────────────────────
+test('R13: classifyRun — exit 0 is a pass', () => {
+  assert.equal(P.classifyRun({ code: 0, stdout: 'ok 1 - x', stderr: '' }, 'FORGE-PROOF:F1'), 'pass')
+})
+
+test('R13: classifyRun — a failure whose output carries the finding\'s marker is an assertion failure', () => {
+  const out = 'not ok 1 - add sums\n  error: \'FORGE-PROOF:F1 add must sum\'\n'
+  assert.equal(P.classifyRun({ code: 1, stdout: out, stderr: '' }, 'FORGE-PROOF:F1'), 'assertion')
+})
+
+test('R13: classifyRun — CRLF output is classified exactly like LF output', () => {
+  const lf = 'not ok 1 - add sums\n  error: \'FORGE-PROOF:F1 add must sum\'\n'
+  assert.equal(P.classifyRun({ code: 1, stdout: lf.replace(/\n/g, '\r\n'), stderr: '' }, 'FORGE-PROOF:F1'), 'assertion')
+  const setup = 'Error [ERR_MODULE_NOT_FOUND]: Cannot find module \'/r/lib.mjs\'\n'
+  assert.equal(P.classifyRun({ code: 1, stdout: '', stderr: setup.replace(/\n/g, '\r\n') }, 'FORGE-PROOF:F1'), 'setup')
+})
+
+test('R13: classifyRun — an import or setup error is "setup" even when the marker shows up in a code frame', () => {
+  for (const stderr of [
+    'Error [ERR_MODULE_NOT_FOUND]: Cannot find module \'/r/missing.mjs\'',
+    'Error: Cannot find module \'./missing\'',
+    '● Test suite failed to run\n\n  > 4 | assert.equal(x, 1, "FORGE-PROOF:F1")',
+    'SyntaxError: Unexpected token \'}\'',
+    'ModuleNotFoundError: No module named \'app\'',
+    'ImportError: cannot import name \'x\'',
+    'error TS2307: Cannot find module \'./x\'',
+  ]) {
+    assert.equal(P.classifyRun({ code: 1, stdout: 'FORGE-PROOF:F1', stderr }, 'FORGE-PROOF:F1'), 'setup', stderr)
+  }
+})
+
+test('R75: classifyRun — a failure without the finding\'s own marker is "other", never an assertion failure', () => {
+  assert.equal(P.classifyRun({ code: 1, stdout: 'not ok 1 - x\n  error: boom', stderr: '' }, 'FORGE-PROOF:F1'), 'other')
+  // F1's marker must not match F10's output.
+  assert.equal(P.classifyRun({ code: 1, stdout: 'error: FORGE-PROOF:F10 wrong', stderr: '' }, 'FORGE-PROOF:F1'), 'other')
+})
+
+test('R13: classifyRun — a spawn error or timeout is "error"', () => {
+  assert.equal(P.classifyRun({ code: null, error: 'timed out after 300s', stdout: '', stderr: '' }, 'FORGE-PROOF:F1'), 'error')
+})
+
+test('R75: proofMarker is FORGE-PROOF:<id>', () => {
+  assert.equal(P.proofMarker('F3'), 'FORGE-PROOF:F3')
+})
+
+// ── decideProof: proven / not reproduced / invalid ───────────────────────────
+const D = (head, base, sanity) => P.decideProof({ head, base, sanity })
+
+test('R13: decideProof — twice-failing on the head with a passing control at base → proven (control base)', () => {
+  const r = D(['assertion', 'assertion'], 'pass', null)
+  assert.equal(r.status, 'proven')
+  assert.equal(r.control, 'base')
+})
+
+test('R13: decideProof — flaky (one assertion failure, one pass) → not reproduced', () => {
+  for (const head of [['assertion', 'pass'], ['pass', 'assertion']]) {
+    const r = D(head, 'pass', null)
+    assert.equal(r.status, 'not-reproduced')
+    assert.match(r.reason, /flaky/)
+  }
+  assert.equal(D(['pass', 'pass'], 'pass', null).status, 'not-reproduced')
+})
+
+test('R13: decideProof — an import or setup error on the head → invalid test', () => {
+  for (const head of [['setup', 'setup'], ['assertion', 'setup'], ['setup', 'assertion']]) {
+    const r = D(head, 'pass', null)
+    assert.equal(r.status, 'invalid')
+    assert.match(r.reason, /import or setup/)
+  }
+})
+
+test('R13: decideProof — a failure without the marker, an error or a timeout on the head → invalid test', () => {
+  assert.equal(D(['other', 'other'], 'pass', null).status, 'invalid')
+  assert.equal(D(['assertion', 'error'], 'pass', null).status, 'invalid')
+})
+
+test('R13: decideProof — a failing control → invalid test', () => {
+  for (const base of ['assertion', 'other', 'error']) {
+    const r = D(['assertion', 'assertion'], base, null)
+    assert.equal(r.status, 'invalid', base)
+    assert.match(r.reason, /control/)
+  }
+  // New code: base cannot load the test, so the sanity case is the control — and it fails.
+  const r = D(['assertion', 'assertion'], 'setup', 'assertion')
+  assert.equal(r.status, 'invalid')
+  assert.match(r.reason, /control/)
+})
+
+test('R75: decideProof — new code (absent at base) proves only with a passing sanity case at the head', () => {
+  const ok = D(['assertion', 'assertion'], 'setup', 'pass')
+  assert.equal(ok.status, 'proven')
+  assert.equal(ok.control, 'sanity')
+  const none = D(['assertion', 'assertion'], null, null)
+  assert.equal(none.status, 'invalid')
+  assert.match(none.reason, /no control/)
+})
+
+// ── worthFixing: minScore at its boundary ────────────────────────────────────
+test('R15: worthFixing — a score at minScore is fixed, one below is set aside (proven, low value)', () => {
+  assert.equal(P.worthFixing(3, 3).decision, 'fix')
+  assert.equal(P.worthFixing(2, 3).decision, 'set-aside')
+  assert.equal(P.worthFixing(5, 5).decision, 'fix')
+  assert.equal(P.worthFixing(4, 5).decision, 'set-aside')
+  assert.equal(P.worthFixing(1, 1).decision, 'fix')
+})
+
+test('R7: worthFixing — a missing or out-of-range score never sets a proven bug aside', () => {
+  for (const s of [undefined, null, 0, 6, 2.5, '4']) {
+    const r = P.worthFixing(s, 3)
+    assert.equal(r.decision, 'fix', String(s))
+    assert.match(r.note, /no valid score/)
+  }
+})
+
+// ── config ───────────────────────────────────────────────────────────────────
+test('R74: parseProveConfig — defaults are enabled, max 8, minScore 3', () => {
+  assert.deepEqual(P.parseProveConfig({}), { enabled: true, max: 8, minScore: 3, warnings: [] })
+  assert.deepEqual(P.parseProveConfig(null), { enabled: true, max: 8, minScore: 3, warnings: [] })
+})
+
+test('R74: parseProveConfig — reads prove.enabled / max / minScore and warns on bad values', () => {
+  assert.deepEqual(P.parseProveConfig({ prove: { enabled: false, max: 2, minScore: 4 } }),
+    { enabled: false, max: 2, minScore: 4, warnings: [] })
+  const bad = P.parseProveConfig({ prove: { enabled: 'yes', max: -1, minScore: 9 } })
+  assert.equal(bad.enabled, true)
+  assert.equal(bad.max, 8)
+  assert.equal(bad.minScore, 3)
+  assert.equal(bad.warnings.length, 3)
+})
+
+// ── selection: which findings get proved, the cap and the order ──────────────
+const F = (severity, reviewer, n) => ({ severity, reviewer, file: `src/${reviewer}.ts`, line: n, summary: `${severity} ${n}` })
+
+test('R5: selectForProof — only CRITICAL/HIGH/MEDIUM from the bug-class reviewers are proved; the rest are voted', () => {
+  const list = [
+    F('HIGH', 'code-reviewer', 1), F('MEDIUM', 'security-reviewer', 2), F('HIGH', 'typescript-reviewer', 3),
+    F('CRITICAL', 'silent-failure-hunter', 4), F('MEDIUM', 'database-reviewer', 5), F('HIGH', 'ui-reviewer', 6),
+    F('HIGH', 'performance-optimizer', 7), F('HIGH', 'refactor-cleaner', 8), F('HIGH', 'codex-reviewer', 9),
+    F('LOW', 'code-reviewer', 10),
+  ]
+  const s = P.selectForProof(list, 8)
+  assert.deepEqual(s.prove.map((f) => f.line).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(s.vote.map((f) => f.line), [7, 8, 9, 10])
+  assert.deepEqual(s.overCap, [])
+})
+
+test('R14: selectForProof — the cap keeps the top-N by severity in a stable order; the rest are "not proved (over cap)"', () => {
+  const list = [
+    F('MEDIUM', 'code-reviewer', 1), F('HIGH', 'code-reviewer', 2), F('CRITICAL', 'security-reviewer', 3),
+    F('HIGH', 'typescript-reviewer', 4), F('MEDIUM', 'silent-failure-hunter', 5),
+  ]
+  const s = P.selectForProof(list, 3)
+  assert.deepEqual(s.prove.map((f) => f.line), [3, 2, 4])
+  assert.deepEqual(s.overCap.map((f) => f.line), [1, 5])
+  assert.deepEqual(s.vote, [])
+  assert.deepEqual(P.selectForProof(list, 0).prove, [])
+  assert.equal(P.selectForProof(list, 0).overCap.length, 5)
+})
+
+// ── the summary line ─────────────────────────────────────────────────────────
+test('R18: findingsLine — no ledger is "not recorded"', () => {
+  assert.equal(P.findingsLine(null), 'Findings: not recorded')
+})
+
+test('R18: findingsLine — zero proven is printed as 0, never left out', () => {
+  const ledger = [
+    { id: 'F1', path: 'vote', votes: 2, real: true },
+    { id: 'F2', path: 'vote', votes: 1, real: false },
+    { id: 'F3', path: 'vote', votes: 0, real: false },
+  ]
+  assert.equal(P.findingsLine(ledger), 'Findings: 3 raised · 0 proven · 0 fixed · 0 set aside · 2 voted (1 refuted)')
+})
+
+// ── the CLI, end to end in temp git repos ────────────────────────────────────
+let tmp
+before(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-prove-test-')) })
+after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+
+const w = (dir, rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text) }
+const gitIn = (dir) => (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe', encoding: 'utf8' }).trim()
+function cli(dir, ...a) {
+  const env = { ...process.env }
+  delete env.NODE_TEST_CONTEXT
+  const out = execFileSync(NODE, [SCRIPT, ...a, '--cwd', dir], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] })
+  return JSON.parse(out.trim().split('\n').pop())
+}
+const proofTest = (fn, expected, id = 'F1', from = '../lib.mjs') =>
+  `import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { ${fn} } from '${from}'\n` +
+  `test('${fn} works', () => { assert.equal(${fn}(2, 3), ${expected}, 'FORGE-PROOF:${id} ${fn} is wrong') })\n`
+
+// A repo whose base has a correct add() and whose head breaks it.
+function repoWithBug(name, { baseBody = 'a + b', headBody = 'a - b' } = {}) {
+  const dir = path.join(tmp, name)
+  fs.mkdirSync(dir)
+  const g = gitIn(dir)
+  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'core.autocrlf', 'false')
+  w(dir, 'package.json', '{ "type": "module", "scripts": { "test": "node --test" } }\n')
+  w(dir, 'lib.mjs', `export const add = (a, b) => ${baseBody}\n`)
+  g('add', '.'); g('commit', '-qm', 'base')
+  g('checkout', '-qb', 'feat/x')
+  w(dir, 'lib.mjs', `export const add = (a, b) => ${headBody}\n`)
+  g('commit', '-qam', 'head')
+  return { dir, g }
+}
+const input = (dir, obj) => { const p = path.join(dir, '.a5c', 'forge', 'prove', `${obj.id}.input.json`); w(dir, path.relative(dir, p), JSON.stringify(obj)); return p }
+const finding = { severity: 'HIGH', file: 'lib.mjs', line: 1, summary: 'add subtracts', reviewer: 'code-reviewer' }
+const cmd = (file) => [NODE, '--test', file]
+
+test('R6: run — a test that fails twice on the head for its marker and passes at base is proven; the ledger records it', () => {
+  const { dir } = repoWithBug('proven')
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5))
+  const inp = input(dir, { id: 'F1', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), score: 4, scoreReason: 'wrong sums for every caller' })
+  const r = cli(dir, 'run', '--input', inp, '--base', 'main')
+  assert.equal(r.status, 'proven', r.reason)
+  assert.equal(r.control, 'base')
+  assert.equal(r.decision, 'fix')
+  const rec = JSON.parse(fs.readFileSync(path.join(dir, '.a5c', 'forge', 'prove', 'F1.json'), 'utf8'))
+  assert.equal(rec.id, 'F1')
+  assert.equal(rec.proof.status, 'proven')
+  assert.deepEqual(rec.proof.runs.head.map((x) => x.class), ['assertion', 'assertion'])
+  assert.equal(rec.proof.runs.base.class, 'pass')
+  assert.match(rec.test.sha256, /^[0-9a-f]{64}$/)
+  assert.ok(!fs.existsSync(inp), 'the input file under .a5c/forge/prove is consumed')
+  assert.ok(!gitIn(dir)('worktree', 'list').includes('forge-prove'), 'the base worktree is removed')
+})
+
+test('R6: run — a flaky test (fails, then passes) is not reproduced', () => {
+  const { dir } = repoWithBug('flaky')
+  const counter = path.join(tmp, 'flaky-counter').replace(/\\/g, '/')
+  w(dir, 'test/flaky.test.mjs', `import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport fs from 'node:fs'\n` +
+    `test('flaky', () => { let n = 0; try { n = Number(fs.readFileSync('${counter}', 'utf8')) } catch {}\n` +
+    `fs.writeFileSync('${counter}', String(n + 1)); assert.ok(n % 2 === 1, 'FORGE-PROOF:F2 flaky') })\n`)
+  const inp = input(dir, { id: 'F2', finding, test: { file: 'test/flaky.test.mjs', name: 'flaky' }, cmd: cmd('test/flaky.test.mjs') })
+  const r = cli(dir, 'run', '--input', inp, '--base', 'main')
+  assert.equal(r.status, 'not-reproduced', r.reason)
+})
+
+test('R6: run — a test that cannot import is an invalid test', () => {
+  const { dir } = repoWithBug('import')
+  w(dir, 'test/bad.test.mjs', proofTest('add', 5, 'F3', '../missing.mjs'))
+  const inp = input(dir, { id: 'F3', finding, test: { file: 'test/bad.test.mjs', name: 'add works' }, cmd: cmd('test/bad.test.mjs') })
+  const r = cli(dir, 'run', '--input', inp, '--base', 'main')
+  assert.equal(r.status, 'invalid')
+  assert.match(r.reason, /import or setup/)
+})
+
+test('R6: run — a control that fails at the base commit makes the test invalid', () => {
+  const { dir } = repoWithBug('control', { baseBody: 'a * b', headBody: 'a - b' })
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F4'))
+  const inp = input(dir, { id: 'F4', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs') })
+  const r = cli(dir, 'run', '--input', inp, '--base', 'main')
+  assert.equal(r.status, 'invalid')
+  assert.match(r.reason, /control/)
+})
+
+test('R75: run — code new on the branch uses the sanity case at the head as its control', () => {
+  const { dir, g } = repoWithBug('newcode')
+  w(dir, 'mul.mjs', 'export const mul = (a, b) => a + b\n')
+  g('add', 'mul.mjs'); g('commit', '-qm', 'add mul')
+  w(dir, 'test/mul.proof.test.mjs', proofTest('mul', 6, 'F5', '../mul.mjs'))
+  w(dir, 'test/mul.sanity.test.mjs', `import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { mul } from '../mul.mjs'\ntest('mul returns a number', () => { assert.equal(typeof mul(1, 1), 'number') })\n`)
+  const f = { ...finding, file: 'mul.mjs' }
+  const noSanity = cli(dir, 'run', '--input', input(dir, { id: 'F5', finding: f, test: { file: 'test/mul.proof.test.mjs', name: 'mul works' }, cmd: cmd('test/mul.proof.test.mjs') }), '--base', 'main')
+  assert.equal(noSanity.status, 'invalid')
+  assert.match(noSanity.reason, /no control/)
+  const r = cli(dir, 'run', '--input', input(dir, { id: 'F5', finding: f, test: { file: 'test/mul.proof.test.mjs', name: 'mul works' }, cmd: cmd('test/mul.proof.test.mjs'), sanityCmd: cmd('test/mul.sanity.test.mjs') }), '--base', 'main')
+  assert.equal(r.status, 'proven', r.reason)
+  assert.equal(r.control, 'sanity')
+})
+
+test('R75: run — the proof test runs without the host\'s secrets in its environment', () => {
+  const { dir } = repoWithBug('isolated')
+  w(dir, 'test/env.test.mjs', `import { test } from 'node:test'\nimport assert from 'node:assert/strict'\n` +
+    `test('env', () => { assert.equal(process.env.FORGE_TEST_API_KEY ?? 'absent', 'present', 'FORGE-PROOF:F6 secret visible') })\n`)
+  const env = { ...process.env, FORGE_TEST_API_KEY: 'present', GITHUB_TOKEN: 'present' }
+  delete env.NODE_TEST_CONTEXT
+  const inp = input(dir, { id: 'F6', finding, test: { file: 'test/env.test.mjs', name: 'env' }, cmd: cmd('test/env.test.mjs') })
+  const out = execFileSync(NODE, [SCRIPT, 'run', '--input', inp, '--base', 'main', '--cwd', dir], { encoding: 'utf8', env })
+  const r = JSON.parse(out.trim().split('\n').pop())
+  // The secret is scrubbed, so the assertion fails on the head (and at base): a failing control.
+  assert.equal(r.status, 'invalid')
+  const rec = JSON.parse(fs.readFileSync(path.join(dir, '.a5c', 'forge', 'prove', 'F6.json'), 'utf8'))
+  assert.equal(rec.proof.runs.head[0].class, 'assertion', 'the secret was not visible to the test')
+})
+
+test('R6: run — a score below minScore sets a proven finding aside (proven, low value)', () => {
+  const { dir } = repoWithBug('setaside')
+  w(dir, '.a5c/forge.json', JSON.stringify({ prove: { minScore: 4 } }))
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F7'))
+  const inp = input(dir, { id: 'F7', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), score: 3, scoreReason: 'cosmetic' })
+  const r = cli(dir, 'run', '--input', inp, '--base', 'main')
+  assert.equal(r.status, 'proven')
+  assert.equal(r.decision, 'set-aside')
+})
+
+test('R6: run — rejects an input whose test path leaves the repo or whose command is not an argv array', () => {
+  const { dir } = repoWithBug('reject')
+  const bad1 = cli(dir, 'run', '--input', input(dir, { id: 'F8', finding, test: { file: '../outside.test.mjs', name: 'x' }, cmd: cmd('x') }), '--base', 'main')
+  assert.equal(bad1.status, 'invalid')
+  assert.match(bad1.reason, /input/)
+  const bad2 = cli(dir, 'run', '--input', input(dir, { id: 'F9', finding, test: { file: 'test/a.test.mjs', name: 'x' }, cmd: 'node --test test/a.test.mjs' }), '--base', 'main')
+  assert.equal(bad2.status, 'invalid')
+  assert.match(bad2.reason, /argv/)
+})
+
+test('R8: check-fix — after the fix the proof test passes: fixed, with the fix commit; an edited proof test is never "fixed"', () => {
+  const { dir, g } = repoWithBug('checkfix')
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F1'))
+  const inp = input(dir, { id: 'F1', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), score: 5 })
+  assert.equal(cli(dir, 'run', '--input', inp, '--base', 'main').status, 'proven')
+  assert.equal(cli(dir, 'check-fix', '--id', 'F1').status, 'not-fixed')
+  w(dir, 'lib.mjs', 'export const add = (a, b) => a + b\n')
+  g('add', 'lib.mjs', 'test/add.proof.test.mjs'); g('commit', '-qm', 'fix: add sums (proof F1)')
+  const fixed = cli(dir, 'check-fix', '--id', 'F1')
+  assert.equal(fixed.status, 'fixed')
+  assert.equal(fixed.commit, g('rev-parse', 'HEAD'))
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F1') + '// weakened\n')
+  assert.equal(cli(dir, 'check-fix', '--id', 'F1').status, 'test-changed')
+})
+
+test('R8: check-fix — an unproven finding is never reported fixed', () => {
+  const { dir } = repoWithBug('unproven')
+  assert.equal(cli(dir, 'check-fix', '--id', 'F1').status, 'not-proven')
+})
+
+test('R11: record + line — votes come from the record input; proof and fix fields in it are ignored', () => {
+  const { dir } = repoWithBug('record')
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F1'))
+  cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), score: 4 }), '--base', 'main')
+  const rec = path.join(dir, '.a5c', 'forge', 'prove', 'record.input.json')
+  fs.writeFileSync(rec, JSON.stringify({ findings: [
+    { id: 'F1', ...finding, path: 'prove' },
+    { id: 'F2', ...finding, line: 9, path: 'vote', votes: 2, real: true, proof: { status: 'proven' }, fix: { status: 'fixed' } },
+    { id: 'F3', ...finding, line: 10, path: 'over-cap', votes: 1, real: false },
+  ] }))
+  const r = cli(dir, 'record', '--input', rec)
+  assert.equal(r.ok, true)
+  assert.equal(r.line, 'Findings: 3 raised · 1 proven · 0 fixed · 0 set aside · 2 voted (1 refuted)')
+  const line = execFileSync(NODE, [SCRIPT, 'line', '--cwd', dir], { encoding: 'utf8' }).trim()
+  assert.equal(line, r.line)
+})
+
+test('R74: config — prints the prove block of .a5c/forge.json with its defaults', () => {
+  const { dir } = repoWithBug('config')
+  assert.deepEqual(cli(dir, 'config'), { enabled: true, max: 8, minScore: 3, warnings: [] })
+  w(dir, '.a5c/forge.json', JSON.stringify({ prove: { enabled: false } }))
+  assert.equal(cli(dir, 'config').enabled, false)
+})
