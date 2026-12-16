@@ -10,8 +10,8 @@
   (both must be assertion failures, not import or setup errors), then a control: the test passes at
   the base commit, or for code new on the branch a sanity case passes on the head. It records
   proven, not reproduced or invalid test; the agent never types the status. Proof tests run with
-  `shell: false`, a timeout and no host keys, tokens or passwords in their environment; the base
-  run uses a throwaway worktree (isolation from the host's secrets, not an OS sandbox).
+  `shell: false`, a timeout and without secret-named environment variables; the base run uses a
+  throwaway worktree (not an OS sandbox: the head runs can read the repo's files).
 - **Which findings.** The top `prove.max` (default 8) by severity, and in ship only within the
   agent headroom; the rest are `not proved (over cap)` and voted. Performance, cleanup, design and
   cross-model findings keep the skeptic vote, labelled voted, never proven.
@@ -31,6 +31,16 @@
   that could be proved), plus `args.prove` (`/forge:ship --no-prove`). With `prove.enabled` false,
   ship's phases and every prompt equal 0.8.0's (tests compare them with 0d28224); build's Prove
   step sits in one marked block in `commands/build.md`.
+- **Review battery fixes (before release).** Each run starts with `forge-prove.mjs config --reset`;
+  a record counts only for this branch and when it names its finding's file:line; without a
+  ledger index the Findings line says "not recorded". A base run that cannot be set up is
+  "control unavailable", never a silent switch to the sanity case; new code in an existing file
+  can use the sanity control. A `SyntaxError` / `ImportError` carrying the marker is the proof. The
+  proof test must be a new file and its command must name it; a test that will not be fixed is
+  parked under `.a5c/forge/prove/<id>.parked/`. An uncommitted fix is not counted. The gap audit
+  carries the Findings line the script computed; a throwing fix-stage agent counts as a failed fix,
+  never an aborted run; a failed prove:config is reported as "⚠️ Prove skipped". CI fetches the full
+  history, so the git-show parity tests run there instead of skipping.
 - **forge-auto.js stays under 800 lines.** Its comments were rewrapped and adjacent prompt
   literals joined first (two refactor commits, no prompt change), so the existing 800-line cap is
   unchanged.

@@ -178,21 +178,28 @@ only as many as the agent headroom allows. The rest are listed as `not proved (o
 to the skeptic vote. Performance, cleanup, design and cross-model findings keep the vote and are
 labelled voted, never proven.
 
-**Prove.** A verifier writes ONE test in the repo's own framework and conventions that fails on the
-branch because of the finding. Its failing assertion's message must contain `FORGE-PROOF:<id>`
-(`F1`, `F2`, …), which ties the failure to the finding. `scripts/forge-prove.mjs run` then decides,
+**Prove.** A verifier writes ONE test, in one new file named for the finding, in the repo's own
+framework and conventions, that fails on the branch because of the finding. Its failing
+assertion's message (not the test name) must contain `FORGE-PROOF:<id>` (`F1`, `F2`, …), which ties
+the failure to the finding. `scripts/forge-prove.mjs run` then decides,
 not the agent:
 
-1. it runs the test twice on the head; both runs must be assertion failures on that marker, not an
-   import or setup error (a flaky pair is `not reproduced`, an import error an `invalid test`);
-2. it runs a control: the test must pass at the base commit, or, when the finding's code is new on
-   the branch, a sanity case on ordinary input must pass on the head (a failing control is an
-   `invalid test`);
-3. it records `proven`, `not reproduced` or `invalid test` in `.a5c/forge/prove/<id>.json`.
+1. it runs the test twice on the head; both runs must be assertion failures on that marker, not a
+   loader or runner error (a flaky pair is `not reproduced`, an import error an `invalid test`; a
+   `SyntaxError` that carries the marker counts, because it can be the bug itself);
+2. it runs a control: the test must pass at the base commit, or, when the code under test is new
+   on the branch (a new file, function or method), a sanity case on ordinary input must pass on the
+   head. A test that fails on the marker at the base too is a failing control, and a base run that
+   cannot be set up is `control unavailable`: both are an `invalid test`;
+3. it records `proven`, `not reproduced` or `invalid test` in `.a5c/forge/prove/<id>.json`, and moves a
+   test that will not be fixed (not proven, or set aside) to `.a5c/forge/prove/<id>.parked/`, so it
+   never turns the gate red.
 
-The proof test runs with `shell: false`, a timeout and an environment without the host's keys,
-tokens or passwords; the base run happens in a throwaway git worktree. That is isolation from the
-host's secrets and working tree, not an OS sandbox. Anything not proven goes to the vote.
+The proof test runs with `shell: false`, a timeout and without secret-named environment variables
+(keys, tokens, passwords, certificates); the base run happens in a throwaway git worktree. That is
+not an OS sandbox: the head runs can still read files in the repo. Each run starts with
+`forge-prove.mjs config --reset`, and the ledger only counts this branch's records that match their
+finding. Anything not proven goes to the vote.
 
 **Worth fixing.** Each proven finding gets a 1–5 score with a reason. Below `prove.minScore`
 (default 3) it is `set aside (proven, low value)` and listed, not fixed. A missing score never
@@ -202,12 +209,15 @@ sets a proven bug aside.
 cause (never the proof test) and runs `forge-prove.mjs check-fix`, which re-runs the unchanged
 proof test; an edited proof test is never "fixed". A fresh **fix-breaker** asks: does it fix the
 class, what did it break nearby, does the test still test the bug? It may add one failing test.
-One repair round, then `proven, fix failed` is an open item. Passing proof tests stay in the PR as
-regression tests, one per bug.
+One repair round, then `proven, fix failed` is an open item, and its failing proof test stays in
+the tree, so the gate stays red until the bug is fixed. Passing proof tests stay in the PR as
+regression tests, one per bug. A fix counts only when it is committed.
 
 **Outputs.** The evidence proof type `finding` (`{ "type": "finding", "id": "F1" }`) is computed by
 `forge-evidence.mjs`: ✅ proven and fixed, ❌ proven and not fixed, ⚠️ voted or not reproduced. Any
-status an agent writes is ignored. The Evidence section adds a "Proven findings" table with a row
+status an agent writes is ignored. The ledger lives in the working tree, so these checks catch a
+changed test, a stale or foreign record and drift, not a deliberate forgery of a record (which
+shows in the PR diff). The Evidence section adds a "Proven findings" table with a row
 per proven finding (`file:line`, test name, fix commit, score), and the run summary prints:
 
 ```text
