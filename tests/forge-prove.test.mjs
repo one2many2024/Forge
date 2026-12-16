@@ -39,17 +39,25 @@ test('R13: classifyRun — CRLF output is classified exactly like LF output', ()
   assert.equal(P.classifyRun({ code: 1, stdout: '', stderr: setup.replace(/\n/g, '\r\n') }, 'FORGE-PROOF:F1'), 'setup')
 })
 
-test('R13: classifyRun — an import or setup error is "setup" even when the marker shows up in a code frame', () => {
+test('R13: classifyRun — a loader or runner setup error is "setup" even when the marker shows up in a code frame', () => {
   for (const stderr of [
     'Error [ERR_MODULE_NOT_FOUND]: Cannot find module \'/r/missing.mjs\'',
     'Error: Cannot find module \'./missing\'',
     '● Test suite failed to run\n\n  > 4 | assert.equal(x, 1, "FORGE-PROOF:F1")',
-    'SyntaxError: Unexpected token \'}\'',
-    'ModuleNotFoundError: No module named \'app\'',
-    'ImportError: cannot import name \'x\'',
+    'ImportError while importing test module \'/r/tests/test_x.py\'.',
     'error TS2307: Cannot find module \'./x\'',
   ]) {
     assert.equal(P.classifyRun({ code: 1, stdout: 'FORGE-PROOF:F1', stderr }, 'FORGE-PROOF:F1'), 'setup', stderr)
+  }
+})
+
+// Review finding (code and JS lenses): SyntaxError / ImportError / ModuleNotFoundError can be the bug
+// itself (a parser that throws on valid input). Without the marker they are a setup error; with the
+// marker in an assertion they are the proof.
+test('R13: classifyRun — a SyntaxError or ImportError is "setup" without the marker and an assertion failure with it', () => {
+  for (const stderr of ['SyntaxError: Unexpected token \'}\'', 'ModuleNotFoundError: No module named \'app\'', 'ImportError: cannot import name \'x\'']) {
+    assert.equal(P.classifyRun({ code: 1, stdout: 'not ok 1 - x', stderr }, 'FORGE-PROOF:F1'), 'setup', stderr)
+    assert.equal(P.classifyRun({ code: 1, stdout: 'error: \'FORGE-PROOF:F1 parse must not throw\'', stderr }, 'FORGE-PROOF:F1'), 'assertion', stderr)
   }
 })
 
