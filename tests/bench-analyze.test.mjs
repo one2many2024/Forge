@@ -1,5 +1,13 @@
 // WS-II2 (0.10.0) — bench/analyze.mjs and bench/lib/stats.mjs: pure analysis of runs.jsonl.
 // No network, no model calls. Names start with the requirement id so evidence.json can select them.
+//
+// @mutation-verified (2026-12-16, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - analyze.mjs: removed the assertProtocol() call in analyze(): 2 failed, "R53: analyze rejects a protocol-hash
+//   mismatch" and "R53: the CLI exits non-zero on a hash mismatch and writes nothing".
+// - analyze.mjs: removed `if (!wins) return null` from ratio(): 1 failed, "R51: cost per successful task with zero
+//   successes is null and renders as "—", never Infinity or NaN".
+// - analyze.mjs CLI: the pilot/partial guard replaced by `if (false)`: 1 failed, "R45: pilot or partial results never
+//   reach docs/ — the CLI refuses to publish them".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -154,4 +162,4 @@ test('R45: pilot or partial results never reach docs/ — the CLI refuses to pub
 
 // Pinned once from the implementation at seed 20261216 and 10,000 resamples; a change here means the
 // generator, the resampling or the percentile rule changed, and published CIs would change with it.
-const GOLDEN_CI = [null, null]
+const GOLDEN_CI = [0.25, 0.875]
