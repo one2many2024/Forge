@@ -81,14 +81,20 @@ const has = (doc, term, where) => assert.ok(doc.includes(term), `${where} contai
 
 // ---------------------------------------------------------------- versions
 
-test('R8: plugin.json, marketplace.json (entry and top level) and the top CHANGELOG heading are all 0.8.0', () => {
+// Moved with the 0.9.0 release (disclosed in its own commit): the current version itself is pinned
+// once, as CURRENT in tests/version-docs.test.mjs. Here: every manifest and the top CHANGELOG
+// heading agree, the 0.8.0 entry is still there, and the version never goes below 0.8.0.
+const semver = (v) => String(v).split('.').map(Number)
+const atLeast = (v, min) => { const a = semver(v), b = semver(min); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true }
+test('R8: plugin.json, marketplace.json (entry and top level) and the top CHANGELOG heading all carry one version, at least 0.8.0, and the 0.8.0 entry stays', () => {
   const top = CHANGELOG.match(/^## (\d+\.\d+\.\d+)\s*$/m)
   assert.ok(top, 'CHANGELOG.md has a "## x.y.z" heading')
-  assert.equal(PLUGIN.version, '0.8.0')
-  assert.equal(top[1], '0.8.0')
-  assert.equal(MARKET.plugins[0].version, '0.8.0')
-  if ('version' in MARKET) assert.equal(MARKET.version, '0.8.0')
-  if (MARKET.metadata && 'version' in MARKET.metadata) assert.equal(MARKET.metadata.version, '0.8.0')
+  assert.ok(atLeast(PLUGIN.version, '0.8.0'), `plugin.json ${PLUGIN.version} is at least 0.8.0`)
+  assert.equal(top[1], PLUGIN.version)
+  assert.equal(MARKET.plugins[0].version, PLUGIN.version)
+  if ('version' in MARKET) assert.equal(MARKET.version, PLUGIN.version)
+  if (MARKET.metadata && 'version' in MARKET.metadata) assert.equal(MARKET.metadata.version, PLUGIN.version)
+  assert.ok(changelogEntry('0.8.0'), 'CHANGELOG.md still has "## 0.8.0"')
 })
 
 // ---------------------------------------------------------------- CHANGELOG 0.8.0

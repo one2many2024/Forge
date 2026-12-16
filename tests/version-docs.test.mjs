@@ -31,7 +31,7 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
 const json = (p) => JSON.parse(read(p))
 
 const VERSION = '0.7.0' // history: the 0.7.0 CHANGELOG entry checks below
-const CURRENT = '0.8.0' // the version plugin.json / marketplace.json / SKIPPED.md carry now
+const CURRENT = '0.9.0' // the version plugin.json / marketplace.json carry now (SKIPPED.md is retitled at the branch's final step)
 const PLUGIN = json('.claude-plugin/plugin.json')
 const MARKET = json('.claude-plugin/marketplace.json')
 const README = read('README.md')
@@ -68,7 +68,7 @@ const claudeReviewers = readdirSync(join(ROOT, 'agents'))
 
 // ---------------------------------------------------------------- V1 / V2: versions
 
-test('R8: plugin.json version is 0.8.0 and equals the top "## x.y.z" heading of CHANGELOG.md', () => {
+test(`R8: plugin.json version is ${CURRENT} and equals the top "## x.y.z" heading of CHANGELOG.md`, () => {
   const top = CHANGELOG.match(/^## (\d+\.\d+\.\d+)\s*$/m)
   assert.ok(top, 'CHANGELOG.md has a "## x.y.z" heading')
   assert.equal(PLUGIN.version, CURRENT)
