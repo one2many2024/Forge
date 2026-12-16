@@ -9,9 +9,12 @@
 //
 //   config     print the prove block of .a5c/forge.json, with its defaults ({ enabled, max,
 //              minScore, warnings }).
-//   run        --input <file>: run one proof test (written by a verifier agent in the repo's own
-//              framework) twice on the head, then a control, and record proven / not-reproduced /
-//              invalid in <dir>/prove/<id>.json.
+//   run        --input <file> [--min-score n]: run one proof test (written by a verifier agent in the
+//              repo's own framework) twice on the head, then a control, and record proven /
+//              not-reproduced / invalid, the 1–5 worth-fixing score and fix / set-aside in
+//              <dir>/prove/<id>.json.
+//   check-fix  --id <id>: after the fix, re-run the UNCHANGED proof test once at HEAD and record
+//              fixed / not-fixed / test-changed / not-proven with the commit.
 //
 // Every subcommand prints ONE JSON line and exits 0; a usage error exits 2. Zero dependencies.
 // Every subprocess runs with shell: false and, for proof tests, without the host's secrets.
@@ -114,6 +117,22 @@ export function decideProof({ head, base, sanity }) {
   }
   if (sanity !== 'pass') return { status: 'invalid', reason: `failing control: the sanity case does not pass on the head (${sanity})`, control: 'sanity' }
   return { status: 'proven', reason: 'fails twice on the head for its assertion; the finding\'s code is new and its sanity case passes', control: 'sanity' }
+}
+
+// Worth fixing, 1–5: below minScore a proven finding is set aside (proven, low value) and listed.
+// A missing or out-of-range score never sets a proven bug aside.
+export function worthFixing(score, minScore) {
+  const min = Number.isInteger(minScore) && minScore >= 1 && minScore <= 5 ? minScore : PROVE_DEFAULTS.minScore
+  if (!(Number.isInteger(score) && score >= 1 && score <= 5)) return { decision: 'fix', score: null, note: 'no valid score (1–5): a proven bug is fixed' }
+  return score >= min ? { decision: 'fix', score, note: '' } : { decision: 'set-aside', score, note: `set aside (proven, low value): score ${score} < minScore ${min}` }
+}
+
+// The proof status, recomputed from a record's raw runs: a status or class written into the record
+// is never read.
+export function recomputeProof(rec) {
+  const runs = rec && rec.proof && rec.proof.runs
+  if (!runs || !Array.isArray(runs.head)) return { status: 'invalid', reason: 'no proof runs recorded', control: null }
+  return decideProof({ head: runs.head.map(classOf), base: runs.base ? classOf(runs.base) : null, sanity: runs.sanity ? classOf(runs.sanity) : null })
 }
 
 // ── I/O helpers ──────────────────────────────────────────────────────────────
@@ -256,15 +275,46 @@ function cmdRun(ctx) {
   }
   const proof = decideProof({ head: head.map(classOf), base: base ? classOf(base) : null, sanity: sanity ? classOf(sanity) : null })
   const tag = (o) => (o ? { class: classOf(o), ...o } : null)
+  const ms = Number(ctx.arg('--min-score', NaN))
+  const minScore = Number.isInteger(ms) && ms >= 1 && ms <= 5 ? ms : parseProveConfig(loadForgeJson(ctx.cwd)).minScore
+  const worth = proof.status === 'proven' ? worthFixing(x.score, minScore) : null
   const rec = {
     schema: 1, id, finding: x.finding, test: { file: testFile, name: x.test.name, sha256: sha256File(path.join(ctx.cwd, testFile)) },
     cmd: x.cmd, sanityCmd: x.sanityCmd || null,
     proof: { ...proof, runs: { head: head.map(tag), base: tag(base), sanity: tag(sanity) } },
+    score: Number.isInteger(x.score) ? x.score : null, scoreReason: String(x.scoreReason || '').slice(0, 300), minScore,
+    decision: worth ? worth.decision : null,
   }
   writeRecord(ctx, rec)
   // The input is consumed when it lives in the prove dir (where the agent is told to write it).
   if (path.dirname(inPath) === ctx.proveDir) { try { fs.unlinkSync(inPath) } catch { /* already gone */ } }
-  return { id, status: proof.status, reason: proof.reason, control: proof.control }
+  return { id, status: proof.status, reason: proof.reason, control: proof.control, score: rec.score, decision: rec.decision }
+}
+
+// Re-run the UNCHANGED proof test once at HEAD. A test edited since the proof is never "fixed".
+function cmdCheckFix(ctx) {
+  const id = ctx.arg('--id', '')
+  if (!ID_RE.test(id)) return { usage: 'check-fix needs --id F<n>' }
+  let rec
+  try { rec = readJson(recordPath(ctx, id)) } catch { return { id, status: 'not-proven', commit: null, reason: `no proof record for ${id}` } }
+  if (recomputeProof(rec).status !== 'proven') return { id, status: 'not-proven', commit: null, reason: `${id} was not proven` }
+  const git = makeGit(ctx.cwd)
+  let status
+  let reason
+  if (!rec.test || sha256File(path.join(ctx.cwd, rec.test.file)) !== rec.test.sha256) {
+    status = 'test-changed'
+    reason = 'the proof test changed since the proof (or is missing): a fix never edits it'
+  } else {
+    const cls = classOf(observe(runArgv(rec.cmd, { cwd: ctx.cwd, timeoutMs: ctx.timeoutMs }), proofMarker(id)))
+    status = cls === 'pass' ? 'fixed' : 'not-fixed'
+    reason = cls === 'pass' ? 'the unchanged proof test passes' : `the proof test still does not pass (${cls})`
+  }
+  const commit = git('rev-parse', 'HEAD') || null
+  const uncommitted = !!git('status', '--porcelain', '--', posix(rec.finding.file), posix(rec.test.file))
+  rec.fix = [...(Array.isArray(rec.fix) ? rec.fix : []), { status, commit, uncommitted, at: new Date().toISOString() }]
+  writeRecord(ctx, rec)
+  if (status === 'fixed' && uncommitted) reason += '; the fix or the proof test is not committed yet'
+  return { id, status, commit: status === 'fixed' ? commit : null, reason }
 }
 
 function main(argv) {
@@ -274,7 +324,8 @@ function main(argv) {
   try {
     if (sub === 'config') out = parseProveConfig(loadForgeJson(ctx.cwd))
     else if (sub === 'run') out = cmdRun(ctx)
-    else out = { usage: `unknown subcommand "${sub}" (want: config | run)` }
+    else if (sub === 'check-fix') out = cmdCheckFix(ctx)
+    else out = { usage: `unknown subcommand "${sub}" (want: config | run | check-fix)` }
   } catch (e) {
     out = { status: 'invalid', reason: `forge-prove failed: ${String((e && e.message) || e).split('\n')[0]}` }
   }
