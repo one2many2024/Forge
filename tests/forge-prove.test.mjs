@@ -225,7 +225,7 @@ function repoWithBug(name, { baseBody = 'a + b', headBody = 'a - b' } = {}) {
   const dir = path.join(tmp, name)
   fs.mkdirSync(dir)
   const g = gitIn(dir)
-  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'core.autocrlf', 'false')
+  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'commit.gpgsign', 'false'); g('config', 'core.hooksPath', '.forge-no-hooks'); g('config', 'core.autocrlf', 'false')
   w(dir, 'package.json', '{ "type": "module", "scripts": { "test": "node --test" } }\n')
   w(dir, 'lib.mjs', `export const add = (a, b) => ${baseBody}\n`)
   g('add', '.'); g('commit', '-qm', 'base')
@@ -377,4 +377,127 @@ test('R74: config — prints the prove block of .a5c/forge.json with its default
   assert.deepEqual(cli(dir, 'config'), { enabled: true, max: 8, minScore: 3, warnings: [] })
   w(dir, '.a5c/forge.json', JSON.stringify({ prove: { enabled: false } }))
   assert.equal(cli(dir, 'config').enabled, false)
+})
+
+// ── review-battery findings (code, security, silent-failure, JS lenses) ──────
+test('review: config --reset clears an earlier run\'s ledger and records, and nothing else', () => {
+  const { dir } = repoWithBug('reset')
+  for (const f of ['prove/F1.json', 'prove/F1.input.json', 'prove/record.input.json', 'findings.json', 'prove/F2.parked/test/x.test.mjs']) w(dir, `.a5c/forge/${f}`, '{}')
+  w(dir, '.a5c/forge/requirements.json', '{}')
+  w(dir, '.a5c/forge/prove/notes.txt', 'keep')
+  const r = cli(dir, 'config', '--reset')
+  assert.equal(r.enabled, true)
+  assert.equal(r.reset, 5)
+  for (const f of ['prove/F1.json', 'prove/F1.input.json', 'prove/record.input.json', 'findings.json', 'prove/F2.parked']) assert.ok(!fs.existsSync(path.join(dir, '.a5c/forge', f)), f)
+  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/requirements.json')), 'requirements.json is kept')
+  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/prove/notes.txt')), 'other files are kept')
+})
+
+test('review: a base run that cannot be set up is "control unavailable", never a silent switch to the sanity case', () => {
+  const { dir } = repoWithBug('nobase')
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F1'))
+  w(dir, 'test/add.sanity.test.mjs', `import { test } from 'node:test'\nimport { add } from '../lib.mjs'\ntest('ok', () => { add(1, 1) })\n`)
+  const r = cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), sanityCmd: cmd('test/add.sanity.test.mjs') }), '--base', 'no-such-ref')
+  assert.equal(r.status, 'invalid')
+  assert.match(r.reason, /control unavailable/)
+})
+
+test('review: new code in an existing file — a base run that fails without the marker uses the sanity case', () => {
+  const { dir, g } = repoWithBug('newfn')
+  w(dir, 'lib.mjs', 'export const add = (a, b) => a - b\nexport const sub = (a, b) => a + b\n')
+  g('commit', '-qam', 'add sub')
+  const nsTest = (name, body) => `import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport * as lib from '../lib.mjs'\ntest('${name}', () => { ${body} })\n`
+  w(dir, 'test/sub.proof.test.mjs', nsTest('sub works', "assert.equal(lib.sub(5, 3), 2, 'FORGE-PROOF:F2 sub adds')"))
+  w(dir, 'test/sub.sanity.test.mjs', nsTest('sub returns a number', "assert.equal(typeof lib.sub(1, 1), 'number')"))
+  const f2 = { ...finding, summary: 'sub adds' }
+  const r = cli(dir, 'run', '--input', input(dir, { id: 'F2', finding: f2, test: { file: 'test/sub.proof.test.mjs', name: 'sub works' }, cmd: cmd('test/sub.proof.test.mjs'), sanityCmd: cmd('test/sub.sanity.test.mjs') }), '--base', 'main')
+  assert.equal(r.status, 'proven', r.reason)
+  assert.equal(r.control, 'sanity')
+})
+
+test('review: run rejects a proof test tracked at HEAD, an input file named for another id, and a cmd that does not name the test', () => {
+  const { dir, g } = repoWithBug('rejects2')
+  w(dir, 'test/old.test.mjs', proofTest('add', 5, 'F1'))
+  g('add', 'test/old.test.mjs'); g('commit', '-qm', 'old test')
+  const tracked = cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file: 'test/old.test.mjs', name: 'add works' }, cmd: cmd('test/old.test.mjs') }), '--base', 'main')
+  assert.equal(tracked.status, 'invalid')
+  assert.match(tracked.reason, /new file/)
+  w(dir, 'test/n.proof.test.mjs', proofTest('add', 5, 'F2'))
+  const p = path.join(dir, '.a5c', 'forge', 'prove', 'F3.input.json')
+  fs.writeFileSync(p, JSON.stringify({ id: 'F2', finding, test: { file: 'test/n.proof.test.mjs', name: 'add works' }, cmd: cmd('test/n.proof.test.mjs') }))
+  const misnamed = cli(dir, 'run', '--input', p, '--base', 'main')
+  assert.equal(misnamed.status, 'invalid')
+  assert.match(misnamed.reason, /F3\.input\.json|file name/)
+  const nocmd = cli(dir, 'run', '--input', input(dir, { id: 'F2', finding, test: { file: 'test/n.proof.test.mjs', name: 'add works' }, cmd: [NODE, '-e', '0'] }), '--base', 'main')
+  assert.equal(nocmd.status, 'invalid')
+  assert.match(nocmd.reason, /name the proof test/)
+})
+
+test('review: a set-aside or not-proven proof test is moved out of the working tree into the prove dir', () => {
+  const { dir } = repoWithBug('parked')
+  w(dir, '.a5c/forge.json', JSON.stringify({ prove: { minScore: 5 } }))
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F1'))
+  const r = cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), score: 2 }), '--base', 'main')
+  assert.equal(r.decision, 'set-aside')
+  assert.ok(!fs.existsSync(path.join(dir, 'test/add.proof.test.mjs')), 'the failing test no longer sits in the tree (the gate stays green)')
+  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/prove/F1.parked/test/add.proof.test.mjs')), 'it is kept under the prove dir')
+  w(dir, 'test/pass.test.mjs', proofTest('add', -1, 'F2'))
+  const nr = cli(dir, 'run', '--input', input(dir, { id: 'F2', finding, test: { file: 'test/pass.test.mjs', name: 'add works' }, cmd: cmd('test/pass.test.mjs') }), '--base', 'main')
+  assert.equal(nr.status, 'not-reproduced')
+  assert.ok(!fs.existsSync(path.join(dir, 'test/pass.test.mjs')))
+  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/prove/F2.parked/test/pass.test.mjs')))
+})
+
+test('review: check-fix on an uncommitted fix records it, and the summary line does not count it as fixed', () => {
+  const { dir } = repoWithBug('uncommitted')
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F1'))
+  cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), score: 4 }), '--base', 'main')
+  w(dir, 'lib.mjs', 'export const add = (a, b) => a + b\n')
+  const r = cli(dir, 'check-fix', '--id', 'F1')
+  assert.equal(r.status, 'fixed')
+  assert.match(r.reason, /not committed/)
+  const line = execFileSync(NODE, [SCRIPT, 'line', '--cwd', dir], { encoding: 'utf8' }).trim()
+  assert.match(line, /1 proven · 0 fixed/)
+})
+
+const rec = (over = {}) => ({ schema: 1, id: 'F1', finding, branch: 'feat/x', test: { file: 'test/a.test.mjs', name: 'a', sha256: 'x' }, cmd: [NODE, '--test', 'test/a.test.mjs'],
+  proof: { runs: { head: [{ code: 1, markerSeen: true }, { code: 1, markerSeen: true }], base: { code: 0 }, sanity: null } }, score: 4, minScore: 3, ...over })
+function ledgerDir(name, { index, records = [] }) {
+  const d = path.join(tmp, name, '.a5c', 'forge')
+  fs.mkdirSync(path.join(d, 'prove'), { recursive: true })
+  if (index) fs.writeFileSync(path.join(d, 'findings.json'), JSON.stringify(index))
+  for (const r of records) fs.writeFileSync(path.join(d, 'prove', `${r.id}.json`), JSON.stringify(r))
+  return d
+}
+
+test('review: a stale proof record that does not match its index entry is ignored and reported', () => {
+  const d = ledgerDir('stale', { index: { branch: 'feat/x', findings: [{ id: 'F1', severity: 'HIGH', file: 'other.mjs', line: 9, summary: 'x', reviewer: 'code-reviewer', path: 'vote', votes: 1, real: false }] }, records: [rec(), rec({ id: 'F7' })] })
+  const l = P.loadLedger(d, { branch: 'feat/x' })
+  assert.equal(l.entries.length, 1)
+  assert.equal(l.entries[0].record, null, 'F1\'s record names another finding')
+  assert.ok(l.warnings.some((x) => /stale/.test(x)))
+  assert.match(P.findingsLine(l), /^Findings: 1 raised · 0 proven · 0 fixed · 0 set aside · 1 voted \(1 refuted\) \(⚠️ .*stale/)
+})
+
+test('review: proof records without a ledger index are "not recorded", never a smaller raised count', () => {
+  const d = ledgerDir('noindex', { records: [rec()] })
+  assert.equal(P.findingsLine(P.loadLedger(d, { branch: 'feat/x' })), 'Findings: not recorded (no ledger index; 1 proof record(s) on disk)')
+})
+
+test('review: a ledger recorded on another branch is ignored', () => {
+  const d = ledgerDir('otherbranch', { index: { branch: 'feat/old', findings: [{ id: 'F1', file: 'lib.mjs', line: 1, path: 'prove' }] }, records: [rec({ branch: 'feat/old' })] })
+  assert.match(P.findingsLine(P.loadLedger(d, { branch: 'feat/x' })), /^Findings: not recorded \(.*feat\/old/)
+})
+
+test('review: the env scrub drops *_PAT / *_CERT / *_SIGNING names and keeps PATH', () => {
+  const e = P.scrubbedEnv({ PATH: '/bin', GITHUB_PAT: 'x', CLIENT_CERT: 'x', GPG_SIGNING_KEY: 'x', HOME: '/h', PATCH_LEVEL: '1' })
+  assert.equal(e.PATH, '/bin')
+  assert.equal(e.HOME, '/h')
+  assert.equal(e.PATCH_LEVEL, '1')
+  for (const k of ['GITHUB_PAT', 'CLIENT_CERT', 'GPG_SIGNING_KEY']) assert.ok(!(k in e), k)
+})
+
+test('review: rerunProof and gradeFinding never throw on a malformed record; the command must name the proof test', () => {
+  assert.equal(P.rerunProof({ id: 'F1', cmd: 'node --test x', test: { file: 'x' } }, { cwd: tmp }), 'error')
+  assert.equal(P.rerunProof({ id: 'F1', cmd: [NODE, '-e', '0'], test: { file: 'test/a.test.mjs' } }, { cwd: tmp }), 'error')
 })

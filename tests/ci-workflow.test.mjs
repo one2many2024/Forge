@@ -162,3 +162,12 @@ test('A1: browser-qa runs on ubuntu-24.04, a runner Playwright 1.58.2 supports',
   const block = job(read(WORKFLOW), 'browser-qa')
   assert.match(block, /^\s*runs-on: ubuntu-24\.04$/m)
 })
+
+// Review finding (WS-II1, 0.9.0): the parity tests read old revisions with `git show <sha>:<file>`
+// and skip when the commit is absent, which a depth-1 checkout guarantees. The test job fetches the
+// full history so they run in CI.
+test('A1: the test job checks out the full history (fetch-depth: 0) so the git-show parity tests run in CI', () => {
+  const yml = read(WORKFLOW)
+  const job = yml.slice(yml.indexOf('\n  test:'), yml.indexOf('\n  browser-qa:'))
+  assert.match(job, /- uses: actions\/checkout@v5\n\s+with:\n(?:\s+[\w-]+: [^\n]+\n)*\s+fetch-depth: 0\n/)
+})
