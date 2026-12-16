@@ -3,7 +3,7 @@
 **One command that ships a feature end to end — with the discipline baked in.**
 
 Forge runs a full feature arc — reuse-audit → plan → frozen requirements → test-driven
-implementation → parallel review battery → full quality gate → evidence → do-NOT-merge PR →
+implementation → parallel review battery → proven findings → full quality gate → evidence → do-NOT-merge PR →
 gap-audit → run-summary — on top of the
 [babysitter](https://github.com/a5c-ai/babysitter) run engine. It comes in two modes:
 
@@ -69,6 +69,8 @@ builds. Use **ship** when it's well-scoped and you want to walk away and review 
   lens** (`codex-reviewer`) on non-trivial diffs. That makes eight Claude reviewers plus an
   optional OpenAI second opinion. Every bundled reviewer is launched as `forge:<name>`.
   Every CRITICAL/HIGH/MEDIUM is resolved; false positives are refuted with evidence.
+- **Proven findings** (0.9.0): bug-class findings are proved with a failing test before the vote,
+  fixed at the cause and checked by a fix-breaker — see [Proven findings](#proven-findings).
 - **build** pauses at the design-gate and final sign-off (never auto-approved); **ship** does not.
 - **Full gate** (fix failures — including pre-existing — before proceeding): unit → build → lint →
   typecheck → E2E → any DB/security checks → spec-lock suites, each summarised to pass /
@@ -162,6 +164,65 @@ runs with `gh`; if none ran it prints ⛔ and adds an open item. The script writ
 `.github/PULL_REQUEST_TEMPLATE.md`, every repo section kept) and `evidence.result.json`, and always
 exits 0: it reports, it doesn't block. In ship, the evidence task is pinned to the working branch
 like the gate, and a branch mismatch forces every row to ⚠️ open.
+
+## Proven findings
+
+A reviewer's finding is a claim. Since 0.9.0 Forge tries to turn each bug-class claim into a test
+that fails because of it, before anyone votes on it or fixes it. The order is
+**Review → Prove → Verify → Resolve**, in both `/forge:build` and `/forge:ship`.
+
+**Which findings.** CRITICAL / HIGH / MEDIUM findings from `code-reviewer`, `security-reviewer`,
+`typescript-reviewer`, `silent-failure-hunter`, `database-reviewer` and `ui-reviewer` (functional
+findings) are proved: the top `prove.max` (default 8) by severity, in a stable order, and in ship
+only as many as the agent headroom allows. The rest are listed as `not proved (over cap)` and go
+to the skeptic vote. Performance, cleanup, design and cross-model findings keep the vote and are
+labelled voted, never proven.
+
+**Prove.** A verifier writes ONE test in the repo's own framework and conventions that fails on the
+branch because of the finding. Its failing assertion's message must contain `FORGE-PROOF:<id>`
+(`F1`, `F2`, …), which ties the failure to the finding. `scripts/forge-prove.mjs run` then decides,
+not the agent:
+
+1. it runs the test twice on the head; both runs must be assertion failures on that marker, not an
+   import or setup error (a flaky pair is `not reproduced`, an import error an `invalid test`);
+2. it runs a control: the test must pass at the base commit, or, when the finding's code is new on
+   the branch, a sanity case on ordinary input must pass on the head (a failing control is an
+   `invalid test`);
+3. it records `proven`, `not reproduced` or `invalid test` in `.a5c/forge/prove/<id>.json`.
+
+The proof test runs with `shell: false`, a timeout and an environment without the host's keys,
+tokens or passwords; the base run happens in a throwaway git worktree. That is isolation from the
+host's secrets and working tree, not an OS sandbox. Anything not proven goes to the vote.
+
+**Worth fixing.** Each proven finding gets a 1–5 score with a reason. Below `prove.minScore`
+(default 3) it is `set aside (proven, low value)` and listed, not fixed. A missing score never
+sets a proven bug aside.
+
+**Fix, then try to break the fix.** In Resolve, one proven finding at a time, a fixer fixes the
+cause (never the proof test) and runs `forge-prove.mjs check-fix`, which re-runs the unchanged
+proof test; an edited proof test is never "fixed". A fresh **fix-breaker** asks: does it fix the
+class, what did it break nearby, does the test still test the bug? It may add one failing test.
+One repair round, then `proven, fix failed` is an open item. Passing proof tests stay in the PR as
+regression tests, one per bug.
+
+**Outputs.** The evidence proof type `finding` (`{ "type": "finding", "id": "F1" }`) is computed by
+`forge-evidence.mjs`: ✅ proven and fixed, ❌ proven and not fixed, ⚠️ voted or not reproduced. Any
+status an agent writes is ignored. The Evidence section adds a "Proven findings" table with a row
+per proven finding (`file:line`, test name, fix commit, score), and the run summary prints:
+
+```text
+Findings: N raised · P proven · F fixed · S set aside · V voted (R refuted)
+```
+
+**Off switch.** `prove.enabled` false (`.a5c/forge.json` → `"prove": { "enabled": false }`) keeps the 0.8.0 flow
+(every finding voted, then resolved), and `/forge:ship "<task>" --no-prove` does the same for one
+run. `prove.max` (0–50) and `prove.minScore` (1–5) can be set there too.
+
+**Credit.** The method is adapted, in our own words, from
+[anthropics/claude-quickstarts](https://github.com/anthropics/claude-quickstarts)
+`pr-review-crew/GUIDE.md` (MIT, commit `e8af19b80b483eb805b54e1559a3498a32006535`): the sections
+"Prove each bug", "The skeptic", "Fix the code", "Review the fix" and "Repair a failed fix". No
+prompt or code was copied.
 
 ---
 
@@ -535,6 +596,9 @@ Per-repo settings live in `.a5c/forge.json` (optional; every key is optional):
 | `ui.i18n` | `true` / `false` forces the `HAS_I18N` repo signal; absent or non-boolean means detection |
 | `guard` | `"guard": false` turns the destructive-command guard off for this repo (strict boolean) |
 | `qa` | Preview QA, off unless `qa.enabled` is `true`; every key is in [Preview QA](#preview-qa) |
+| `prove.enabled` | `false` keeps the 0.8.0 flow (no Prove phase); default `true` — see [Proven findings](#proven-findings) |
+| `prove.max` | how many findings are proved per run, 0–50 (default 8, by severity) |
+| `prove.minScore` | 1–5; a proven finding scored below it is set aside, not fixed (default 3) |
 
 Example: `{ "ui": { "rtl": true, "i18n": false }, "guard": false }`.
 
@@ -577,6 +641,10 @@ from the plugin (ship):
   picks the backend, calls the model, normalises the output into one fail-open JSON envelope.
 - **`forge-evidence.mjs`** — freezes the requirements at plan approval, then re-runs every declared
   proof and renders the PR's Evidence section into the repo's own PR template.
+- **`forge-prove.mjs`** — proven findings: `config` reads `prove.*`, `run` runs a proof test twice on
+  the head plus a control and records proven / not reproduced / invalid, `check-fix` re-runs the
+  unchanged proof test after the fix, `record` writes the findings ledger and `line` prints the run
+  summary's `Findings:` line. One JSON line per call; always exits 0 (a usage error exits 2).
 - **`forge-qa.mjs`** — Preview QA's deterministic half: `config` reads the `qa` block of
   `.a5c/forge.json` (off unless `qa.enabled` is `true`), and `resolve` picks the preview to test,
   bound to the PR head SHA — the GitHub deployment's own URL first, a `previewUrl` template only

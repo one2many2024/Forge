@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.9.0
+
+- **New: proven findings.** Review → Prove → Verify → Resolve, in build and ship. A finding is a
+  claim until a test proves it. CRITICAL / HIGH / MEDIUM findings from the code, security,
+  typescript, silent-failure, database and ui reviewers get one test, written by a verifier in the
+  repo's own framework, whose failing assertion carries `FORGE-PROOF:<id>`. The new
+  `scripts/forge-prove.mjs` (no new dependency, like every Forge script) runs it twice on the head
+  (both must be assertion failures, not import or setup errors), then a control: the test passes at
+  the base commit, or for code new on the branch a sanity case passes on the head. It records
+  proven, not reproduced or invalid test; the agent never types the status. Proof tests run with
+  `shell: false`, a timeout and no host keys, tokens or passwords in their environment; the base
+  run uses a throwaway worktree (isolation from the host's secrets, not an OS sandbox).
+- **Which findings.** The top `prove.max` (default 8) by severity, and in ship only within the
+  agent headroom; the rest are `not proved (over cap)` and voted. Performance, cleanup, design and
+  cross-model findings keep the skeptic vote, labelled voted, never proven.
+- **Worth fixing, fix, fix-breaker.** A 1–5 score with a reason; below `prove.minScore` (default
+  3) a proven finding is `set aside (proven, low value)`. The rest are fixed at the cause, one at a
+  time; `forge-prove.mjs check-fix` re-runs the unchanged proof test (an edited one is never
+  "fixed"). A fresh fix-breaker asks whether the fix covers the class, what it broke nearby and
+  whether the test still tests the bug, and may add one failing test. One repair round, then
+  `proven, fix failed` is an open item. Passing proof tests stay as regression tests.
+- **Outputs.** Evidence proof type `finding`: ✅ proven and fixed, ❌ proven and not fixed, ⚠️ voted
+  or not reproduced, computed by the script from its own run records (any agent-set status, in
+  `evidence.json` or the ledger index, is ignored). A "Proven findings" table in the Evidence
+  section, one row per proven finding (file:line, test name, fix commit, score). The run summary's
+  new line: `Findings: N raised · P proven · F fixed · S set aside · V voted (R refuted)`.
+- **Config and parity.** `.a5c/forge.json` → `prove.enabled` (default true), `prove.max`,
+  `prove.minScore`, read by ship through a `prove:config` agent (only when a round has a finding
+  that could be proved), plus `args.prove` (`/forge:ship --no-prove`). With `prove.enabled` false,
+  ship's phases and every prompt equal 0.8.0's (tests compare them with 0d28224); build's Prove
+  step sits in one marked block in `commands/build.md`.
+- **forge-auto.js stays under 800 lines.** Its comments were rewrapped and adjacent prompt
+  literals joined first (two refactor commits, no prompt change), so the existing 800-line cap is
+  unchanged.
+- **Credit.** The method is adapted, in our own words, from anthropics/claude-quickstarts
+  `pr-review-crew/GUIDE.md` (MIT, e8af19b80b483eb805b54e1559a3498a32006535): "Prove each bug",
+  "The skeptic", "Fix the code", "Review the fix", "Repair a failed fix". No prompt or code was copied.
+
 ## 0.8.0
 
 - **New: Preview QA, opt-in.** Off unless `.a5c/forge.json` → `qa.enabled` is `true`. After the
