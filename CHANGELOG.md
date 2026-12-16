@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.1
+
+Positioning and directory readiness, the parts that need no benchmark numbers (owner decision P5).
+No code change.
+
+- **How Forge differs.** A table right after the README tagline compares Forge with six official
+  Anthropic plugins (code-review, pr-review-toolkit, feature-dev, claude-security,
+  security-guidance, ralph-loop) on plan gate, TDD, review battery, proven findings, full gate,
+  evidence, do-not-merge PR, Preview QA, gap audit and run summary. Every cell is backed by
+  `docs/COMPARISON.md`, which cites `path@sha` in anthropics/claude-plugins-official at
+  2495147df4e7bba2ecf3365c8ddd2a5e0e3bf7c5 (Apache-2.0); nothing from memory, nothing copied.
+- **babysitter up front.** The README's first screen has the prerequisite block with its two
+  install commands; `plugin.json` and the marketplace entry say the babysitter plugin is required;
+  `/forge:help` checks for it before printing the guide.
+- **`docs/DIRECTORY-SUBMISSION.md`.** The manifest and layout checked against the official
+  example-plugin, the license (MIT), the slug search (`forge` is free in the official marketplace
+  file; Atlassian's `forge-skills` is a near collision), and the form text. Forge is not submitted
+  from here: the owner submits at claude.ai/directory/manage.
+- **Not yet:** the README sentence with benchmark numbers waits for the published benchmark
+  (WS-II2, 0.10.0); the How Forge differs table carries no numbers.
+
 ## 0.9.0
 
 - **New: proven findings.** Review → Prove → Verify → Resolve, in build and ship. A finding is a

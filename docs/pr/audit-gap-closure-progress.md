@@ -7,7 +7,7 @@ Plan: [audit-gap-closure-plan.md](audit-gap-closure-plan.md) · Spec: [`.a5c/pro
 | WS | Title | Version | Status | Commits | Tests | Open items |
 |---|---|---|---|---|---|---|
 | II1 | Proven findings | 0.9.0 | done | b8d5e55 (RED), 5895957, 66a0cd7, ef2c712, 409bc83, 6e5bb41, d26560c, 99832a0 (disclosed test changes), 3b2b72e, 74e965e (refactor, no prompt change), a4f30c3, f5d9499, ec66896 (feat), caebdc0 (docs), b9febf9, a67af75 (RED for review findings), aa21fd2, d4b89a1, f1139ac, 2688a3c, b6d2acb (fix), 02986c8 (test), 9059578 (ci), fa2de08, d5d7fe1 (docs), cdd4166 (mutation records), this ledger commit | `npm test` 1007: 1000 pass, 7 skipped (the two Playwright files, run by CI browser-qa), 0 fail; baseline 915. New: forge-prove 50, forge-auto-prove 23, forge-evidence-prove 10, build-prove 8, ci-workflow +1. 32 mutations recorded in `@mutation-verified` blocks, all caught (one control stays green) | See [II1 open items](#ii1-open-items) |
-| II3a | Comparison, babysitter prerequisite, directory checklist (P5) | 0.9.1 | todo | | | |
+| II3a | Comparison, babysitter prerequisite, directory checklist (P5) | 0.9.1 | done | 9ab7c72 (RED), e881886 (disclosed version pin), 56a1d11, 2e5b192 (docs), 317046b (mutation records), this finishing commit (checklist, CHANGELOG 0.9.1, versions, ledger) | `npm test` 1015: 1008 pass, 7 skipped (the two Playwright files, run by CI browser-qa), 0 fail. New: directory-readiness 8; 6 mutations recorded, all caught | See [II3a open items](#ii3a-open-items) |
 | II2 | Value benchmark + per-run Value block (budget breakpoint) | 0.10.0 | todo | | | |
 | II3b | README benchmark sentence (after published results) | 0.10.1 | todo | | | |
 | Final | `npm test`, SKIPPED.md for absent suites, PR description | | todo | | | |
@@ -55,3 +55,25 @@ three re-review rounds on the fixes (the last found no CRITICAL/HIGH). Every CRI
 - **SKIPPED.md** is still titled for 0.8.0; it is retitled at the Part II final step.
 - **Git identity:** the commits on this branch are authored as the worktree's configured identity,
   which looks like a customer identity, not the repo owner's; git config was not changed.
+
+## II3a open items
+
+Finished 2026-12-16. Docs-only workstream (no code change), so the code/security/silent-failure/JS
+lenses had nothing to review beyond the text; the comparison citations were spot-checked by hand
+against the pinned clone.
+
+- **Source:** anthropics/claude-plugins-official, cloned without a checkout to
+  `C:/tmp/gap-sources/anthropics__claude-plugins-official`, pinned at
+  `2495147df4e7bba2ecf3365c8ddd2a5e0e3bf7c5` (Apache-2.0 at the root), read with `git show` only; nothing
+  run, nothing copied. claude-security is proprietary (internal use only) and pr-review-toolkit's
+  LICENSE (Apache-2.0) and README (MIT) disagree; both are recorded, neither is reused.
+- **R65 was already true** at 0d28224 in the loose sense (the description named babysitter); the test
+  now requires "requires the babysitter plugin" and the manifests say so (code wins, recorded here).
+- **Slug:** `forge` is free in the official marketplace file at that commit; Atlassian's `forge-skills`
+  (and its old slug `atlassian-forge-skills`) is a near collision. The directory's own registry cannot
+  be searched from here: the owner confirms on the form. `author.email` is a decision for the owner.
+- **Not submitted:** the owner submits at claude.ai/directory/manage.
+- **Waits for WS-II3b:** the README benchmark sentence and its test (every number in
+  `docs/benchmark-summary.json`); the table's Value cell says "not yet".
+- **/forge:help check** is an instruction to the model (static help); it was not exercised in a live
+  session without babysitter.
