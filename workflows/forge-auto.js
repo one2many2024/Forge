@@ -2,29 +2,15 @@ export const meta = {
   name: 'forge-ship',
   description: 'Autonomous forge arc: reuse-audit → plan → freeze requirements → TDD → implement → scope → review battery → verify → resolve → gate → do-NOT-merge PR → gap-audit. No human breakpoints; merge and prod-migration apply stay human. Bounded by hard agent/budget ceilings and diff-scaled depth.',
   phases: [
-    { title: 'Plan' },
-    { title: 'Implement' },
-    { title: 'Review' },
-    { title: 'Verify' },
-    { title: 'Resolve' },
-    { title: 'Gate' },
-    { title: 'Evidence' },
-    { title: 'Ship' },
-    { title: 'Preview QA' },
-    { title: 'Gap-audit' },
+    { title: 'Plan' }, { title: 'Implement' }, { title: 'Review' }, { title: 'Verify' }, { title: 'Resolve' },
+    { title: 'Gate' }, { title: 'Evidence' }, { title: 'Ship' }, { title: 'Preview QA' }, { title: 'Gap-audit' },
   ],
 }
-
-// ---------------------------------------------------------------------------
-// HARD CEILINGS — these actually fire mid-flight (checked before EVERY agent
-// spawn), unlike the old MAX_BUDGET which was only checked between rounds and
-// let a single review round / gate loop blow past it.
-//
-// NOTE ON WALL-CLOCK: the Workflow runtime forbids Date.now()/new Date(), so a
-// wall-clock ceiling cannot be enforced from inside this script. It must be
-// enforced by the operator/monitor (watch /workflows; TaskStop if it stalls).
+// HARD CEILINGS — these actually fire mid-flight (checked before EVERY agent spawn), unlike the old MAX_BUDGET
+// which was only checked between rounds and let a single review round / gate loop blow past it.
+// NOTE ON WALL-CLOCK: the Workflow runtime forbids Date.now()/new Date(), so a wall-clock ceiling cannot be enforced
+// from inside this script; the operator/monitor enforces it (watch /workflows; TaskStop if it stalls).
 // The agent-count + budget ceilings below are the in-script backstops.
-// ---------------------------------------------------------------------------
 const MAX_BUDGET = 750_000                                   // output-token self-cap
 const MAX_AGENTS = budget.total ? Math.min(400, Math.floor(budget.total / 12_000)) : 60
 const MAX_FINDER_ROUNDS = budget.total ? 3 : 1
@@ -32,26 +18,22 @@ const MAX_VERIFY_FINDINGS = 8                                // only verify top-
 const HIGH_VOTES = budget.total ? 3 : 2                      // CRITICAL/HIGH skeptic votes
 const MED_VOTES = 1                                          // MEDIUM gets 1; LOW is not verified
 const MAX_GATE_REPAIRS = 2
-
 // args may arrive as an object OR a JSON-encoded string — tolerate both.
 let _args = args
 if (typeof _args === 'string') { try { _args = JSON.parse(_args) } catch (e) { _args = {} } }
 if (!_args || typeof _args !== 'object') _args = {}
 const task = _args.task ? String(_args.task) : null
 const baseBranch = _args.baseBranch ? String(_args.baseBranch) : 'main'
-// Cross-model lens mode. The Workflow runtime cannot read environment variables, so
-// /forge:ship passes the user's FORGE_CODEX value in as args.codex. The runner script also
-// re-reads FORGE_CODEX itself, so "off" is enforced on both sides.
+// Cross-model lens mode. The Workflow runtime cannot read environment variables, so /forge:ship passes the user's
+// FORGE_CODEX value in as args.codex. The runner script also re-reads FORGE_CODEX itself, so "off" is enforced on both sides.
 const CODEX_MODES = ['auto', 'cli', 'api', 'off']
 const codexMode = CODEX_MODES.includes(String(_args.codex || '').trim().toLowerCase())
   ? String(_args.codex).trim().toLowerCase()
   : 'auto'
-
 // --- guarded agent wrapper: enforces MAX_AGENTS + MAX_BUDGET before spawning --
 let agentCount = 0
 let aborted = false
-// True when the ceiling is reached: sets `aborted` and logs once. Checked before every spawn,
-// the fallback retry included.
+// True when the ceiling is reached: sets `aborted` and logs once. Checked before every spawn, the fallback retry included.
 function ceilingHit() {
   if (aborted) return true
   if (agentCount >= MAX_AGENTS || budget.spent() >= MAX_BUDGET) {
@@ -69,11 +51,10 @@ async function A(prompt, opts) {
   try {
     return await agent(prompt, opts)
   } catch (e) {
-    // A bundled reviewer runs as forge:<name>. If that call throws for ANY reason (an
-    // unregistered agent type — an older Claude Code, a renamed plugin — or any other failure),
-    // retry ONCE as the default subagent with the same prompt, so a review is never skipped.
-    // The retry is always logged with the real cause, and it is still bound by the ceilings.
-    // Calls without an agentType propagate the error unchanged.
+    // A bundled reviewer runs as forge:<name>. If that call throws for ANY reason (an unregistered agent type — an
+    // older Claude Code, a renamed plugin — or any other failure), retry ONCE as the default subagent with the same
+    // prompt, so a review is never skipped. The retry is always logged with the real cause, and it is still bound by
+    // the ceilings. Calls without an agentType propagate the error unchanged.
     if (!opts || !opts.agentType) throw e
     const reason = String((e && e.message) || e).split('\n')[0]
     if (UNKNOWN_AGENT_TYPE_RE.test(reason)) {
@@ -88,36 +69,26 @@ async function A(prompt, opts) {
     return agent(prompt, rest)
   }
 }
-
 const SEV_RANK = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
 const votesFor = (sev) => (sev === 'CRITICAL' || sev === 'HIGH') ? HIGH_VOTES : (sev === 'MEDIUM' ? MED_VOTES : 0)
 const keyOf = (f) => `${f.file}:${f.line}:${f.summary}`
 // The top-N by severity that the skeptics verify — reviewer findings and Preview QA findings alike.
 const rankForVerify = (list) => [...list].sort((a, b) => (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9)).slice(0, MAX_VERIFY_FINDINGS)
-
 // --- schemas ---
 const SCOPE_SCHEMA = {
   type: 'object',
   required: ['files', 'flags', 'trivial', 'branch'],
   properties: {
-    files: { type: 'array', items: { type: 'string' } },
-    // The branch the implement step actually created. Every later agent is
-    // pinned to it — see BRANCH GUARD below.
-    branch: { type: 'string' },
+    // branch: the one the implement step actually created; every later agent is pinned to it (BRANCH GUARD below).
     // trivial = comment/doc/config-only, no logic/type/test/behaviour change.
-    trivial: { type: 'boolean' },
+    files: { type: 'array', items: { type: 'string' } }, branch: { type: 'string' }, trivial: { type: 'boolean' },
     flags: {
       type: 'object',
       required: ['TOUCHES_DB', 'TOUCHES_API', 'TOUCHES_AUTH', 'TOUCHES_PERF', 'TOUCHES_UI', 'HAS_RTL', 'HAS_I18N'],
+      // HAS_RTL / HAS_I18N are repo signals, not diff flags: they gate the ui-reviewer's RTL and i18n lenses.
       properties: {
-        TOUCHES_DB: { type: 'boolean' },
-        TOUCHES_API: { type: 'boolean' },
-        TOUCHES_AUTH: { type: 'boolean' },
-        TOUCHES_PERF: { type: 'boolean' },
-        TOUCHES_UI: { type: 'boolean' },
-        // Repo signals, not diff flags: they gate the ui-reviewer's RTL and i18n lenses.
-        HAS_RTL: { type: 'boolean' },
-        HAS_I18N: { type: 'boolean' },
+        TOUCHES_DB: { type: 'boolean' }, TOUCHES_API: { type: 'boolean' }, TOUCHES_AUTH: { type: 'boolean' },
+        TOUCHES_PERF: { type: 'boolean' }, TOUCHES_UI: { type: 'boolean' }, HAS_RTL: { type: 'boolean' }, HAS_I18N: { type: 'boolean' },
       },
     },
   },
@@ -127,8 +98,7 @@ const obj = (properties, required = Object.keys(properties)) => ({ type: 'object
 const STR = { type: 'string' }, BOOL = { type: 'boolean' }, INT = { type: 'integer' }, STR_OR_NULL = { type: ['string', 'null'] }
 const SEVERITY = { type: 'string', enum: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] }
 const FINDINGS_SCHEMA = obj({ findings: { type: 'array', items: obj({ severity: SEVERITY, file: STR, line: INT, summary: STR }) } })
-// The cross-model lens returns the normal findings PLUS its own status, so a skipped lens is
-// reported as skipped. FINDINGS_SCHEMA for every other reviewer is unchanged.
+// The cross-model lens returns the normal findings PLUS its own status, so a skipped lens is reported as skipped.
 const CODEX_LENS = {
   codexStatus: { type: 'string', enum: ['ok', 'unavailable', 'error', 'timeout', 'disabled'] },
   codexBackend: { type: 'string', enum: ['cli', 'api', 'none'] },
@@ -136,8 +106,7 @@ const CODEX_LENS = {
 }
 const CODEX_SCHEMA = obj({ findings: FINDINGS_SCHEMA.properties.findings, ...CODEX_LENS })
 const PLAN_CHALLENGE_SCHEMA = obj({ ...CODEX_LENS, objections: { type: 'array', items: obj({ severity: SEVERITY, summary: STR }) } })
-// Evidence: the agent only RUNS forge-evidence.mjs and copies its counts back. The script
-// grades; no agent ever types a pass/fail status.
+// Evidence: the agent only RUNS forge-evidence.mjs and copies its counts back. The script grades; no agent types a status.
 const EVIDENCE_RUNNER =
   'node scripts/forge-evidence.mjs (copy scripts/forge-evidence.mjs from this plugin into the ' +
   'repo\'s scripts/ first if absent)'
@@ -148,8 +117,7 @@ const EVIDENCE_SCHEMA = obj({
   counts: obj({ pass: INT, fail: INT, open: INT, skipped: INT }),
   ciRan: BOOL,
 })
-// <evidence-guard> — a pure function; tests extract and run it. A result that measured another
-// branch, or came back malformed, proves nothing: every row is reported open.
+// <evidence-guard> — a pure function; tests extract and run it. A result that measured another branch, or came back malformed, proves nothing: every row is reported open.
 function guardEvidence(ev, branch) {
   const c = ev && ev.counts && typeof ev.counts === 'object' ? ev.counts : null
   if (!c) return { counts: { pass: 0, fail: 0, open: 0, skipped: 0 }, ciRan: false, branchMismatch: false, note: 'evidence not recorded' }
@@ -162,14 +130,11 @@ function guardEvidence(ev, branch) {
   return { counts: { pass: n('pass'), fail: n('fail'), open: n('open'), skipped: n('skipped') }, ciRan: !!ev.ciRan, branchMismatch: false, note: '' }
 }
 // </evidence-guard>
-
 const CODEX_RUNNER =
   'node scripts/forge-codex-review.mjs (copy scripts/forge-codex-review.mjs and BOTH ' +
   'scripts/forge-codex-review.schema.*.json from this plugin into the repo\'s scripts/ first if absent)'
-
-// <select-reviewers> — a pure function; tests/reviewer-selection.test.mjs extracts and runs it.
-// Trivial ⇒ a minimal lens set; else the full battery gated by flags, plus the optional
-// cross-model lens unless FORGE_CODEX=off.
+// <select-reviewers> — a pure function; tests/reviewer-selection.test.mjs extracts and runs it. Trivial ⇒ a minimal
+// lens set; else the full battery gated by flags, plus the optional cross-model lens unless FORGE_CODEX=off.
 function selectReviewers(trivial, flags, codexMode) {
   if (trivial) return ['code-reviewer', 'security-reviewer']
   return [
@@ -182,14 +147,12 @@ function selectReviewers(trivial, flags, codexMode) {
     .concat(codexMode !== 'off' ? ['codex-reviewer'] : [])
 }
 // </select-reviewers>
-
-// <agent-types> — a pure function; tests extract it. Claude Code registers plugin agents as
-// forge:<name>, so a same-named user agent can never stand in for a bundled reviewer.
+// <agent-types> — a pure function; tests extract it. Claude Code registers plugin agents as forge:<name>, so a
+// same-named user agent can never stand in for a bundled reviewer.
 function agentTypeFor(name) {
   return `forge:${name}`
 }
 // </agent-types>
-
 // <ui-signals> — a pure function; tests extract it. Only the ui-reviewer prompt carries it.
 function uiSignals(flags) {
   const rtl = flags && flags.HAS_RTL ? 1 : 0
@@ -197,18 +160,13 @@ function uiSignals(flags) {
   return `Repo signals: HAS_RTL=${rtl} HAS_I18N=${i18n}. Raise RTL findings only when HAS_RTL=1 and i18n findings only when HAS_I18N=1.\n\n`
 }
 // </ui-signals>
-
 const VERDICT_SCHEMA = obj({ real: BOOL, reason: STR })
-// `branch` is required so a gate result carries the branch it MEASURED. Agents
-// share one working tree; a checkout by any one of them can move the tree under
-// the others. On the 2026-08-03 branch-C run the fast gate reported PASS with
-// "Branch: docs/linkedin-export-verified" — a different branch entirely — and
-// the run then reported a gate result for work it had never compiled.
+// `branch` is required so a gate result carries the branch it MEASURED. Agents share one working tree; a checkout by
+// any one of them can move the tree under the others. On the 2026-08-03 branch-C run the fast gate reported PASS with
+// "Branch: docs/linkedin-export-verified" — a different branch entirely — for work it had never compiled.
 const GATE_SCHEMA = obj({ green: BOOL, summary: STR, branch: STR })
-
 // --- Preview QA (opt-in; .a5c/forge.json qa.enabled) ------------------------
-// Every QA step is an agent that forwards `node scripts/forge-qa.mjs …`: the script decides,
-// grades and records. QA runs only after the push, against a draft PR.
+// Every QA step is an agent that forwards `node scripts/forge-qa.mjs …`: the script decides, grades and records. QA runs only after the push, against a draft PR.
 const QA_RUNNER = 'node scripts/forge-qa.mjs'
 const QA_CONFIG_SCHEMA = obj({ enabled: BOOL, config: { type: ['object', 'null'] }, warnings: { type: 'array', items: STR } })
 const QA_RESOLVE_SCHEMA = obj({ url: STR_OR_NULL, sha: STR_OR_NULL, source: STR_OR_NULL, skipped: BOOL, reason: STR })
@@ -228,7 +186,6 @@ const QA_SAFETY = ' Safety: never print env vars or the bypass secret; stage by 
   '`git add -A` or `git add .`, never .a5c/forge/qa.resolve.json, .a5c/forge/qa.routes.json or a qa.refute.*.json ' +
   'input; push only with ' +
   '`git push origin <the working branch>`, never to main or the base branch.'
-
 // <qa-config> — a pure function. Only a literal enabled === true turns Preview QA on; null, a
 // failed agent, unparseable text or any other value is off, with the reason.
 function parseQaConfig(raw) {
@@ -245,7 +202,6 @@ function parseQaConfig(raw) {
   return { enabled: true, warnings, why: '' }
 }
 // </qa-config>
-
 async function run() {
   if (!task) return { error: 'forge-ship: no task provided (args.task is empty).' }
 
@@ -259,9 +215,8 @@ async function run() {
     { phase: 'Plan', label: 'plan' },
   )
   if (aborted) return finish(null, { green: false, summary: 'aborted before implement' }, [], 0, plan)
-
-  // -- Freeze the requirements BEFORE implementation. No human is present, so the list comes
-  // from the repo's acceptance spec or the task prompt only — never from the plan.
+  // -- Freeze the requirements BEFORE implementation. No human is present, so the list comes from the repo's
+  // acceptance spec or the task prompt only — never from the plan.
   const frozen = await A(
     `FREEZE the requirements (forwarder only — do not edit, reword or add any). Write the task ` +
     `below VERBATIM to a temp file, then run ${EVIDENCE_RUNNER} \`freeze --base ${baseBranch} ` +
@@ -273,7 +228,6 @@ async function run() {
   )
   const frozenIds = frozen && Array.isArray(frozen.ids) ? frozen.ids : []
   if (!frozen || !frozen.frozen) log('WARNING: requirements were not frozen — the Evidence section will report nothing graded')
-
   // -- Plan challenge: one adversarial cross-model pass over the plan (fail-open) --
   const codexLens = { status: codexMode === 'off' ? 'disabled' : 'not run', backend: 'none', reason: codexMode === 'off' ? 'FORGE_CODEX=off' : '', rawFindings: 0, confirmed: 0, planObjections: 0 }
   let objectionsBlock = ''
@@ -299,7 +253,6 @@ async function run() {
       }
     }
   }
-
   // -- Implement (TDD-first UNLESS the change is trivial) --------------------
   phase('Implement')
   await A(
@@ -314,7 +267,6 @@ async function run() {
     `edit requirements.json. Plan:\n\n${plan}${objectionsBlock}`,
     { phase: 'Implement', label: 'implement' },
   )
-
   // -- Scope: changed-file set, TOUCHES_* flags + repo signals, and a TRIVIAL judgement --
   const scope = await A(
     `Run \`bash scripts/forge-scope.sh ${baseBranch}\` (copy it from this plugin into scripts/ ` +
@@ -331,25 +283,20 @@ async function run() {
   const trivial = !!(scope && scope.trivial)
   const branch = (scope && scope.branch) ? String(scope.branch).trim() : ''
   const scopeLine = files.length ? files.join('\n') : '(scope empty — review the working diff)'
-
-  // --- BRANCH GUARD ---------------------------------------------------------
-  // Every agent from here on shares ONE working tree. Without this, a checkout
-  // by any agent silently relocates the review/gate/ship steps to whatever
-  // branch the tree happens to be on, and the run reports results for code it
-  // never looked at. Prepended to every downstream prompt; the gate result also
-  // reports the branch it measured, and a mismatch is treated as NOT green.
+  // --- BRANCH GUARD: every agent from here on shares ONE working tree. Without this, a checkout by any agent silently
+  // relocates the review/gate/ship steps to whatever branch the tree is on, and the run reports results for code it
+  // never looked at. Prepended to every downstream prompt; the gate result also reports the branch it measured, and a
+  // mismatch is treated as NOT green.
   const onBranch = branch
     ? `WORKING BRANCH: \`${branch}\`. Before anything else run ` +
       `\`git rev-parse --abbrev-ref HEAD\`; if it is not \`${branch}\`, run \`git checkout ${branch}\`. ` +
       `Never review, gate or measure any other branch — say so and stop instead.\n\n`
     : ''
   if (!branch) log('WARNING: scope did not report a branch — the branch guard is INACTIVE for this run')
-
   const activeReviewers = selectReviewers(trivial, flags, codexMode)
   if (codexMode !== 'off' && !activeReviewers.includes('codex-reviewer')) {
     codexLens.reason = 'trivial diff — cross-model review lens not selected'
   }
-
   // -- Review (barrier per round) → dedup+cap → severity-tiered verify -------
   phase('Review')
   const confirmed = []
@@ -357,9 +304,8 @@ async function run() {
   let round = 0
   while (round < MAX_FINDER_ROUNDS && !aborted) {
     round += 1
-
-    // The cross-model lens runs in round 1 only: later rounds re-review the same diff, and each
-    // call is billed to the user's OpenAI/ChatGPT account and can take minutes.
+    // The cross-model lens runs in round 1 only: later rounds re-review the same diff, and each call is billed to the
+    // user's OpenAI/ChatGPT account and can take minutes.
     const roundReviewers = round === 1 ? activeReviewers : activeReviewers.filter((r) => r !== 'codex-reviewer')
     const roundFindings = (await parallel(roundReviewers.map((r) => () => {
       if (r === 'codex-reviewer') {
@@ -391,12 +337,10 @@ async function run() {
         { phase: 'Review', label: `review:${r}`, schema: FINDINGS_SCHEMA, agentType: agentTypeFor(r) },
       ).then((x) => (x && x.findings) ? x.findings : [])
     }))).filter(Boolean).flat()
-
     // Dedup vs everything seen, then cap to the top-N by severity (kills the N×votes blow-up).
     const fresh = roundFindings.filter((f) => f && !seen.has(keyOf(f)))
     fresh.forEach((f) => seen.add(keyOf(f)))
     const ranked = rankForVerify(fresh)
-
     phase('Verify')
     const verified = await parallel(ranked.map((f) => () => {
       const n = votesFor(f.severity)
@@ -412,14 +356,12 @@ async function run() {
         return { ...f, real: good.length > 0 && good.filter((v) => v.real).length * 2 >= good.length }
       })
     }))
-
     const added = verified.filter((f) => f && f.real)
     confirmed.push(...added)
     codexLens.confirmed += added.filter((f) => f.source === 'codex').length
     log(`round ${round}: reviewed ${roundReviewers.length}, ${fresh.length} fresh, +${added.length} confirmed; agents=${agentCount} spent=${Math.round(budget.spent() / 1000)}k`)
     if (added.length === 0) break // dry round — stop
   }
-
   // -- Resolve confirmed CRITICAL/HIGH/MEDIUM -------------------------------
   phase('Resolve')
   const mustFix = confirmed.filter((f) => f.severity !== 'LOW')
@@ -431,7 +373,6 @@ async function run() {
       { phase: 'Resolve', label: 'resolve' },
     )
   }
-
   // -- Gate: FAST gate with bounded source-only repair; SLOW gate ONCE, no loop
   phase('Gate')
   let fast = { green: false, summary: 'not run' }
@@ -453,9 +394,8 @@ async function run() {
       { phase: 'Gate', label: `gate:repair-${repairs}` },
     )
   }
-
-  // Slow gate (build + e2e) runs AT MOST ONCE, never in a loop, and only for a
-  // non-trivial UI/build-affecting change whose fast gate is already green.
+  // Slow gate (build + e2e) runs AT MOST ONCE, never in a loop, and only for a non-trivial UI/build-affecting change
+  // whose fast gate is already green.
   let slow = { green: true, summary: 'skipped (trivial / no UI / fast not green)' }
   const needSlow = !trivial && fast.green && (flags.TOUCHES_UI || flags.TOUCHES_API) && !aborted && budget.spent() < MAX_BUDGET
   if (needSlow) {
@@ -465,8 +405,7 @@ async function run() {
       { phase: 'Gate', label: 'gate:slow', schema: GATE_SCHEMA },
     )) || { green: false, summary: 'aborted' }
   }
-  // A gate that measured a DIFFERENT branch proves nothing about this one. Treat
-  // the mismatch as red rather than inheriting a green from unrelated code.
+  // A gate that measured a DIFFERENT branch proves nothing about this one: red, never a green inherited from other code.
   const measuredWrong = (g) => branch && g && g.branch && String(g.branch).trim() !== branch
   const wrongBranchGates = [['fast', fast], ['slow', slow]].filter(([, g]) => measuredWrong(g))
   for (const [which, g] of wrongBranchGates) {
@@ -475,7 +414,6 @@ async function run() {
     g.summary = `measured the WRONG branch (${String(g.branch).trim()} ≠ ${branch}) — result discarded. ${g.summary}`
   }
   const gateGreen = fast.green && slow.green
-
   // -- Evidence: the script re-runs every proof and grades; pinned to the branch like the gate.
   phase('Evidence')
   const evidencePrompt =
@@ -491,11 +429,10 @@ async function run() {
     return ev
   }
   let evidence = (await runEvidence('evidence')) || guardEvidence(null, branch)
-
   // -- Ship: commit, push named branch, open do-NOT-merge PR ----------------
   phase('Ship')
-  // Preview QA is learned from the target repo's .a5c/forge.json through a config agent, on every
-  // run; args never decide it. Anything but a literal enabled === true leaves 0.7.0's flow intact.
+  // Preview QA is learned from the target repo's .a5c/forge.json through a config agent, on every run; args never
+  // decide it. Anything but a literal enabled === true leaves 0.7.0's flow intact.
   let qaCfgRaw = null
   try {
     qaCfgRaw = await A(qaForward({ onBranch: '' }, 'config', 'config', 'its `enabled`, its `qa` object as config and its `warnings`',
@@ -529,7 +466,6 @@ async function run() {
     `Return the PR URL as text.`,
     { phase: 'Ship', label: 'ship' },
   )
-
   // -- Preview QA (only when enabled): after the push, then evidence again, then ready ----
   let qa = { enabled: false, configReason: qaCfg.why }
   if (qaEnabled) {
@@ -548,7 +484,6 @@ async function run() {
     qaObserve(qa, await A(shipReadyPrompt(onBranch, qa), { phase: 'Ship', label: 'ship:ready', schema: QA_READY_SCHEMA }))
   }
   const evidenceLine = `${evidence.counts.pass}✅ ${evidence.counts.fail}❌ ${evidence.counts.open}⚠️ ${evidence.counts.skipped}⏭`
-
   // -- Gap-audit ------------------------------------------------------------
   phase('Gap-audit')
   const gapAudit = await A(
@@ -565,18 +500,15 @@ async function run() {
       `verify-head=ok; ⚠️ skipped (reason) for a skip — never ✅ for a skip; ⛔ open otherwise.` : ''),
     { phase: 'Gap-audit', label: 'gap-audit' },
   )
-
   return finish(ship, { green: gateGreen, summary: `fast=${fast.summary}; slow=${slow.summary}` }, confirmed, round, gapAudit, codexLens, evidence, qa)
 }
-
 function codexLensLine(c) {
   return `status=${c.status} backend=${c.backend}${c.reason ? ` reason="${c.reason}"` : ''} ` +
     `raw findings=${c.rawFindings} confirmed=${c.confirmed} plan objections=${c.planObjections}`
 }
-
 const errLine = (e) => String((e && e.message) || e).split('\n')[0]
-// A QA agent that returns nothing (a ceiling, a crash) or throws is an AGENT failure, never a
-// script skip: it ends the QA cycle and keeps the PR draft with "QA agent <label> failed".
+// A QA agent that returns nothing (a ceiling, a crash) or throws is an AGENT failure, never a script skip: it ends
+// the QA cycle and keeps the PR draft with "QA agent <label> failed".
 const qaFail = (label) => Object.assign(new Error(`QA agent ${label} failed`), { qaLabel: label })
 async function qaAgent(label, prompt, schema) {
   const r = await A(prompt, { phase: 'Preview QA', label, ...(schema ? { schema } : {}) }).catch((e) => { log(`${label} threw (${errLine(e)})`); return null })
@@ -585,11 +517,9 @@ async function qaAgent(label, prompt, schema) {
 }
 const isOkText = (x) => !!x && (x.ok === true || (typeof x === 'string' && /^\W*ok\W*$/i.test(x)))
 const SHA40 = /^[0-9a-f]{40}$/i, QA_ID = /^[A-Za-z0-9._-]{1,100}$/, SAFE_URL = /^https?:\/\/[^\s"'`$\\<>;|&()]+$/i
-// A refuting vote's evidence must look like a file:line, an http(s) URL or a screenshot path
-// (forge-qa.mjs refute re-checks it); otherwise the vote counts as real.
+// A refuting vote's evidence must look like a file:line, an http(s) URL or a screenshot path (forge-qa.mjs refute re-checks it); otherwise the vote counts as real.
 const qaEvidenceOk = (e) => typeof e === 'string' && (SAFE_URL.test(e) ||
   (!e.split('/').includes('..') && (/^[\w@+-][\w./@+-]*:\d+$/.test(e) || /^docs\/pr\/[\w.@+-]+\/qa\/[\w.@+-]+\.png$/.test(e))))
-
 // One QA pass: resolve → run → Verify. `n` is '' for the first pass and '-2' for the re-run.
 async function qaPass(ctx, n) {
   phase('Preview QA')
@@ -604,9 +534,9 @@ async function qaPass(ctx, n) {
       `adds the ⚠️ line to SKIPPED.md for a skip only, idempotently). A skip is never a pass.`, 'SKIPPED.md and .a5c/forge/qa.result.json'))
     return { ran: false, reason: skip, recorded: isOkText(items), failing: 0, real: [], problems: [] }
   }
-  // Nothing reported is dropped: a finding without a usable id, or findings that are not a list,
-  // count as failing (logged, unverified). Skeptics check the top 8 by severity; the rest count
-  // as failing, unverified — and every unverified finding still goes to resolve:qa.
+  // Nothing reported is dropped: a finding without a usable id, or findings that are not a list, count as failing
+  // (logged, unverified). Skeptics check the top 8 by severity; the rest count as failing, unverified — and every
+  // unverified finding still goes to resolve:qa.
   const list = Array.isArray(run.findings) ? run.findings : null, all = list || []
   const checkable = all.filter((f) => f && typeof f === 'object' && QA_ID.test(String(f.id || '')))
   const ranked = rankForVerify(checkable)
@@ -620,10 +550,9 @@ async function qaPass(ctx, n) {
     failing: all.length - verdicts.filter((v) => v.refuted).length + (list ? 0 : 1),
   }
 }
-
-// The skeptic loop: every finding, LOW included, gets at least one vote. A majority "not real"
-// with well-formed evidence is recorded through refute, which only this Verify step ever calls.
-// A branch that fails (null from parallel, or a throw) counts the finding as real.
+// The skeptic loop: every finding, LOW included, gets at least one vote. A majority "not real" with well-formed
+// evidence is recorded through refute, which only this Verify step ever calls. A branch that fails (null from
+// parallel, or a throw) counts the finding as real.
 async function qaVerify(ctx, n, ranked) {
   phase('Verify')
   const verdicts = await parallel(ranked.map((f) => async () => {
@@ -640,7 +569,6 @@ async function qaVerify(ctx, n, ranked) {
   }))
   return ranked.map((f, i) => (verdicts && verdicts[i]) || { f, real: true, refuted: false })
 }
-
 // Ship order with QA on: QA → Verify → Resolve → at most ONE re-run → artifacts → verify-head.
 async function previewQa(ctx) {
   const qa = { enabled: true, status: 'ran', reason: '', reruns: 0, ready: false, verifyHead: null, failing: 0, blockers: [], pr: null }
@@ -675,10 +603,9 @@ async function qaCheckHead(ctx, qa, p, n) {
     `verify-head --tested ${p.testedSha}${qaBranchFlag(ctx)}`, 'ok and its reason ("" when ok)', ' Exit 0 ok, 1 not ok.'), QA_OK_SCHEMA) : { reason: 'tested SHA unknown' }
   qa.verifyHead = vh.ok === true ? { ok: true, reason: '' } : { ok: false, reason: vh.reason || 'verify-head returned no reason' }
 }
-
-// Readiness, computed ONCE (qa.blockers, ready = none): the LAST pass must have RUN with failing 0
-// and verify-head ok. A skip counts only as the cycle's only pass, recorded by open-items (G1); a
-// re-run that skips after a failing pass or a not-ok verify-head never clears that failure.
+// Readiness, computed ONCE (qa.blockers, ready = none): the LAST pass must have RUN with failing 0 and verify-head ok.
+// A skip counts only as the cycle's only pass, recorded by open-items (G1); a re-run that skips after a failing pass
+// or a not-ok verify-head never clears that failure.
 function qaSettle(qa, ctx, passes, skipReason) {
   const last = passes[passes.length - 1], vhWhy = qa.verifyHead ? qa.verifyHead.reason : 'not run'
   const b = ctx.gateGreen ? [] : ['the gate is red']
@@ -714,14 +641,13 @@ function qaObserve(qa, sr) {
   if (qa.ready && !qa.pr.ready) qa.blockers.push('gh pr ready did not take effect')
   qa.ready = qa.pr.ready
 }
-
 const qaLine = (qa) => `status=${qa.status}${qa.reason ? ` reason="${qa.reason}"` : ''} failing=${qa.failing} reruns=${qa.reruns} ` +
   `verify-head=${qa.verifyHead ? (qa.verifyHead.ok ? 'ok' : `not ok (${qa.verifyHead.reason})`) : 'not run'} ready=${qa.ready}` +
   (qa.blockers.length ? ` blockers="${qa.blockers.join('; ')}"` : '')
 const qaBranchFlag = (ctx) => (ctx.branch ? ` --branch ${ctx.branch}` : '')
 const QA_FIELDS = ['id', 'severity', 'type', 'route', 'viewport', 'origin', 'thirdParty', 'message', 'screenshot']
-// Page-derived text is fenced as data: one JSON line per finding (newlines escaped, every string
-// capped at 300 chars, `<` escaped so nothing can close the fence), then the data note again.
+// Page-derived text is fenced as data: one JSON line per finding (newlines escaped, every string capped at 300 chars,
+// `<` escaped so nothing can close the fence), then the data note again.
 const qaJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c')
 const qaUntrusted = (list) => `<untrusted-findings>\n${list.map((f) => qaJson(Object.fromEntries(QA_FIELDS.filter((k) => f && f[k] !== undefined)
   .map((k) => [k, typeof f[k] === 'string' ? f[k].slice(0, 300) : f[k]])))).join('\n')}\n</untrusted-findings>\n${QA_DATA_NOTE}`
@@ -746,8 +672,8 @@ const qaSkepticPrompt = (ctx, f, i) => `${ctx.onBranch}Adversarially check this 
   `screenshot, reproduce it on the preview, and cite file:line, an http(s) URL or the screenshot path as evidence (a "not ` +
   `real" vote without one counts as real). The browser observed it, so default real=true if uncertain.\n${qaUntrusted([f])}\n` +
   `(skeptic ${i + 1})${QA_SAFETY}`
-// Reason and evidence never reach a shell: the agent writes them to a JSON file with its file-write
-// tool and refute reads it (--input). Only the validated id and the computed votes are on argv.
+// Reason and evidence never reach a shell: the agent writes them to a JSON file with its file-write tool and refute
+// reads it (--input). Only the validated id and the computed votes are on argv.
 const qaRefutePrompt = (ctx, f, by, k, total) => qaForward(ctx, `refute of finding ${f.id}`,
   `refute --phase verify --input .a5c/forge/qa.refute.${f.id}.json --id ${f.id} --votes ${k}/${total}`, 'ok and its reason ("" when ok)',
   ` BEFORE that, WRITE the JSON below byte-for-byte to .a5c/forge/qa.refute.${f.id}.json with your file-write tool — never ` +
@@ -765,7 +691,6 @@ const shipReadyPrompt = (onBranch, qa) => `${onBranch}Update the PR body from th
     : `Leave the PR as a draft — do NOT mark it ready — and post one PR comment giving the reason: ${qa.blockers.join('; ')}.`) +
   ` Then read \`gh pr view --json isDraft,url\` and return ready (true only if the PR is no longer a draft), prUrl and ` +
   `commented (whether you posted the comment).${QA_SAFETY}`
-
 function finish(prUrl, gate, confirmed, rounds, gapAudit, codexLens, evidence, qa) {
   return {
     prUrl: prUrl || null,
@@ -785,5 +710,4 @@ function finish(prUrl, gate, confirmed, rounds, gapAudit, codexLens, evidence, q
     codexLens: codexLens || { status: codexMode === 'off' ? 'disabled' : 'not run', backend: 'none', reason: codexMode === 'off' ? 'FORGE_CODEX=off' : '', rawFindings: 0, confirmed: 0, planObjections: 0 },
   }
 }
-
 return await run()
