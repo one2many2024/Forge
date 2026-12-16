@@ -2,6 +2,23 @@
 
 **One command that ships a feature end to end — with the discipline baked in.**
 
+**How Forge differs** from six official Anthropic plugins, checked against their files at a pinned
+commit (what each does and does not do, with a citation for every cell:
+[docs/COMPARISON.md](docs/COMPARISON.md)):
+
+| Capability | Forge | code-review | pr-review-toolkit | feature-dev | claude-security | security-guidance | ralph-loop |
+|---|---|---|---|---|---|---|---|
+| Plan gate (approve the plan before code) | ✅ build | — | — | ✅ | partial (scope only) | — | — |
+| TDD (tests written first) | ✅ | — | — | — | — | — | partial (prompt advice) |
+| Review battery | ✅ eight reviewers + optional cross-model lens | ✅ | ✅ | partial | ✅ | partial | — |
+| Proven findings (a failing test per bug) | ✅ | — | — | — | partial | — | — |
+| Full gate (lint, typecheck, tests, build) | ✅ | — | — | — | partial | — | — |
+| Evidence per requirement | ✅ | — | — | — | — | — | — |
+| Do-not-merge PR | ✅ | — (comments) | — | — | — | — | — |
+| Preview QA | ✅ opt-in | — | — | — | — | — | — |
+| Gap audit | ✅ | — | — | — | — | — | — |
+| Run summary (+ Value, with the benchmark) | ✅ tokens and time; Value block not yet | — | — | partial | — | partial | — |
+
 Forge runs a full feature arc — reuse-audit → plan → frozen requirements → test-driven
 implementation → parallel review battery → proven findings → full quality gate → evidence → do-NOT-merge PR →
 gap-audit → run-summary — on top of the
