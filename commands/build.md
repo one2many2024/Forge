@@ -193,6 +193,39 @@ completion proof, applying the arc at every phase:
   committing. **Adversarially verify** findings and refute false positives with evidence
   (cite file:line) rather than "fixing" non-bugs. If a `forge:<name>` agent type isn't
   installed, fall back to `general-purpose` with the same review lens — never skip the review.
+<!-- forge-prove:start -->
+- **Proven findings (0.9.0): Review → Prove → Verify → Resolve.** Run `node scripts/forge-prove.mjs config`
+  (copy `scripts/forge-prove.mjs` from this plugin into the repo's `scripts/` on first use). It
+  reads `.a5c/forge.json` → `prove`. With `prove.enabled` set to false the 0.8.0 order is unchanged
+  (verify every finding with skeptics, then resolve): ignore this block. Otherwise, before the
+  skeptics vote:
+  1. **Which findings.** CRITICAL / HIGH / MEDIUM findings from `code-reviewer`, `security-reviewer`,
+     `typescript-reviewer`, `silent-failure-hunter`, `database-reviewer` and `ui-reviewer`
+     (functional only) are proved: the top `prove.max` (default 8) by severity, the rest listed as
+     `not proved (over cap)` and voted. Performance, cleanup, design and cross-model findings keep
+     the skeptic vote and are labelled voted, never proven. Number every finding `F1`, `F2`, ….
+  2. **Prove.** A verifier (a fresh subagent, not the reviewer) writes ONE test in the repo's own
+     framework that fails on this branch because of the finding; its failing assertion's message
+     contains `FORGE-PROOF:<id>`. For code that is new on the branch it adds a sanity case that
+     passes now. It writes `{id, finding, test: {file, name}, cmd, sanityCmd, score, scoreReason}`
+     to `.a5c/forge/prove/<id>.input.json` with the file-write tool, then runs
+     `node scripts/forge-prove.mjs run --input .a5c/forge/prove/<id>.input.json --base <base>`. The
+     script runs the test twice on the head (both must be assertion failures on the marker, not
+     import or setup errors), then the control: the test at the base commit must pass, or, for new
+     code, the sanity case must pass. It records `proven`, `not reproduced` or `invalid test`, and
+     runs the test without the host's secrets in its environment. Anything not proven goes to the vote.
+  3. **Worth fixing.** The verifier scores each proven finding 1–5 with a reason; below
+     `prove.minScore` (default 3) it is `set aside (proven, low value)` and listed, not fixed.
+  4. **Verify** the rest with skeptics exactly as above; a proven finding is not voted on.
+  5. **Resolve.** For each proven finding, fix the cause (never edit the proof test), commit, and
+     run `node scripts/forge-prove.mjs check-fix --id <id>`: the unchanged proof test must pass.
+     Then a **fix-breaker** subagent asks: does it fix the class, what did it break nearby, does the
+     test still test the bug? It may add one failing test. Allow one repair round, then
+     `proven, fix failed` is an open item. Passing proof tests stay in the PR as regression tests
+     (keep one per bug). Finally write every finding's path and votes to a JSON file with the
+     file-write tool and run `node scripts/forge-prove.mjs record --input <file>`; the Evidence
+     section then shows a row per proven finding and the run summary its `Findings:` line.
+<!-- forge-prove:end -->
 - **Human breakpoints** (never auto-approve; SendUserFile any composites/artifacts to review):
   a **design gate** after the core design/migration, and a **final sign-off** before commit/PR.
 - **Full gate — fix failures (including pre-existing) before proceeding, never weaken a test:**
