@@ -432,6 +432,7 @@ const cell = (s) => String(s ?? '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|')
 function proofCell(p, shot) {
   if (!p) return '—'
   if (p.type === 'qa') return `QA \`${p.route ?? '?'}\` × ${p.viewport ?? '?'}${shot ? ` · [screenshot](${shot})` : ''}`
+  if (p.type === 'finding') return `finding ${p.id ?? '?'}`
   const art = p.artifact ? ` · [${/trace/i.test(p.artifact) ? 'trace' : 'artifact'}](${p.artifact})` : ''
   if (p.type === 'test' || p.type === 'e2e') return `\`${p.file}\` › "${p.name}"${art}`
   if (p.type === 'command') return `\`${Array.isArray(p.run) ? p.run.join(' ') : String(p.run ?? '')}\`${p.expectStdout ? ` → \`${p.expectStdout}\`` : ''}`
@@ -441,7 +442,20 @@ function proofCell(p, shot) {
 }
 function originCell(o) { return o === 'plan' ? 'plan (agent-added)' : o || '—' }
 
-function render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote, qaItems, refutedLines }) {
+// Proven findings (forge-prove.mjs ledger): the summary line, then one row per proven finding with its
+// file:line, proof test, fix commit, score and the status this script computed.
+function findingsBlock(f) {
+  if (!f) return []
+  const L = ['', '### Proven findings', f.line]
+  if (!f.rows.length) return [...L, '', 'No finding was proven.']
+  L.push('', '| Finding | Where | Proof test | Fix commit | Score | Status |', '|---|---|---|---|---|---|')
+  for (const r of f.rows) {
+    L.push(`| ${cell(`${r.id} ${r.severity} — ${r.summary}`)} | \`${cell(r.where)}\` | \`${cell(r.test.file)}\` › "${cell(r.test.name)}" | ${cell(r.commit)} | ${cell(r.score)} | ${cell(`${ICON[r.status]}: ${r.note.replace(/^F\d+: /, '')}`)} |`)
+  }
+  return L
+}
+
+function render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote, qaItems, refutedLines, findings }) {
   const L = []
   L.push('## Evidence')
   L.push(`> Requirements frozen at plan approval (${req.source}, ${req.frozenAt}). Status computed by forge-evidence, not by the agent.`)
@@ -458,6 +472,7 @@ function render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote
   }
   L.push('')
   L.push(`**Totals:** ${totals.pass} ✅ · ${totals.fail} ❌ · ${totals.open} ⚠️ · ${totals.skipped} ⏭  ·  **CI on PR head:** ${ci.line}`)
+  L.push(...findingsBlock(findings))
 
   const decDir = ['docs/decisions', 'docs/adr'].find((d) => fs.existsSync(path.join(CWD, d)))
   if (decDir) {
@@ -558,6 +573,21 @@ async function report() {
   const forgeCfg = loadConfig()
   const qa = QA ? await QA.loadQa({ forgeJson: forgeCfg, resultText: qaText, branch, git: gitRun }) : null
   const qaCommitted = (p) => execOk('cat-file', '-e', `HEAD:${p}`)
+  // Proven findings: forge-prove.mjs is loaded only when a ledger exists or a `finding` proof is declared,
+  // so this script still runs alone where Prove is off. Each finding is graded (and re-run) once.
+  const usesFinding = Object.values(evidence).some((p) => p && typeof p === 'object' && p.type === 'finding')
+  const hasLedger = fs.existsSync(path.join(DIR, 'findings.json')) || fs.existsSync(path.join(DIR, 'prove'))
+  let PROVE = null
+  let proveLoadError = null
+  if (usesFinding || hasLedger) {
+    try { PROVE = await import('./forge-prove.mjs') } catch (e) { proveLoadError = String(e && e.message ? e.message : e).split('\n')[0] }
+  }
+  const ledger = PROVE && !branchNote ? PROVE.loadLedger(DIR) : null
+  const graded = new Map()
+  const gradeId = (id) => {
+    if (!graded.has(id)) graded.set(id, PROVE.gradeFinding(ledger ? ledger.find((e) => e.id === id) : null, { cwd: CWD, timeoutMs: TIMEOUT_MS }))
+    return graded.get(id)
+  }
   const verifierNote = verifier && verifier.map ? 'Statuses taken from the repo\'s own `npm run verify:acceptance` report.'
     : verifier && verifier.error ? `Repo verifier ignored: ${verifier.error}; proofs were re-run one by one.` : null
 
@@ -579,6 +609,12 @@ async function report() {
         res = QA.gradeQaProof(proof, qa, { committed: qaCommitted })
         Object.assign(row, { strength: res.strength, refuted: res.refuted, shot: res.screenshot })
       }
+    } else if (proof.type === 'finding') {
+      // Never the repo verifier's word: computed from the ledger and a fresh run of the proof test.
+      row.strength = ['finding']
+      res = !PROVE ? { status: 'open', note: `finding helpers missing (scripts/forge-prove.mjs${proveLoadError ? `: ${proveLoadError}` : ''})` }
+        : !/^F\d{1,4}$/.test(String(proof.id || '')) ? { status: 'open', note: 'a finding proof needs an id like F1' }
+        : gradeId(String(proof.id))
     } else if (verifier && verifier.map && proof.type !== 'manual' && proof.type !== 'skip') {
       res = verifier.map.get(r.id) || { status: 'open', note: 'not in the repo verifier report' }
     } else if (proof.type === 'test' || proof.type === 'e2e') res = runNamedTest(proof)
@@ -616,7 +652,20 @@ async function report() {
   const usesQa = rows.some((r) => r.proof && r.proof.type === 'qa')
   const refutedLines = QA && !branchNote && (usesQa || (qa && qa.enabled)) ? QA.refutedQaLines(qa) : []
 
-  const section = render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote, qaItems, refutedLines })
+  let findings = null
+  if (ledger) {
+    findings = { line: PROVE.findingsLine(ledger), rows: [] }
+    for (const e of ledger.filter(PROVE.isProven)) {
+      const g = gradeId(e.id)
+      const fix = PROVE.lastFix(e)
+      const rec = e.record
+      findings.rows.push({ id: e.id, severity: e.severity, summary: e.summary, where: `${e.file || (rec.finding && rec.finding.file) || '?'}:${e.line || (rec.finding && rec.finding.line) || '?'}`,
+        test: { file: rec.test ? rec.test.file : '?', name: rec.test ? rec.test.name : '?' },
+        commit: fix && fix.status === 'fixed' && fix.commit ? String(fix.commit).slice(0, 7) : '—', score: Number.isInteger(rec.score) ? rec.score : '—', status: g.status, note: g.note })
+      if (g.status !== 'pass') openItems.push(`${e.id} ${ICON[g.status]}: ${g.note.replace(/^F\d+: /, '')} — ${e.file}:${e.line} ${e.summary}`)
+    }
+  }
+  const section = render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote, qaItems, refutedLines, findings })
   const tpl = findTemplate()
   const body = tpl && fs.existsSync(tpl) ? mergeIntoTemplate(readText(tpl), section) : [START, section, END].join('\n')
   fs.writeFileSync(path.join(DIR, 'evidence.md'), section + '\n')
@@ -629,6 +678,7 @@ async function report() {
     ci: { ran: ci.ran, line: ci.line },
     drift: dr.changed ? dr.warning : null,
     rows: rows.map(({ id, origin, status, note, strength }) => ({ id, origin, status, note, strength })),
+    findings,
     openItems,
     template: tpl ? posix(path.relative(CWD, tpl)) : null,
   }, null, 2) + '\n')

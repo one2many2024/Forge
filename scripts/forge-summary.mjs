@@ -28,6 +28,9 @@
 //              `QA:` line right after Evidence: "not configured" unless .a5c/forge.json has
 //              qa.enabled === true, else "⚠️ skipped — <reason>", "⚠️ open — <why>" (no rows, or
 //              HEAD moved past the tested commit) or "<routes>×<viewports>, <n> findings".
+//   --findings-dir  where forge-prove.mjs keeps its ledger (default .a5c/forge). Prints the
+//              `Findings: N raised · P proven · F fixed · S set aside · V voted (R refuted)` line
+//              right after QA, computed by forge-prove.mjs; "not recorded" when there is no ledger.
 //   --codex-lens  the ship workflow result's `codexLens` as JSON. Without it, the cross-model
 //              line falls back to the envelopes forge-codex-review.mjs persists in
 //              <git-dir>/forge/, and otherwise says "not recorded". It never guesses.
@@ -363,6 +366,19 @@ async function qaLine() {
 }
 const qa = await qaLine()
 
+// ── proven findings (computed by forge-prove.mjs from its ledger; loaded only when one exists) ──
+async function findingsSummaryLine() {
+  const dir = path.resolve(CWD, arg('--findings-dir', path.join('.a5c', 'forge')))
+  if (!fs.existsSync(path.join(dir, 'findings.json')) && !fs.existsSync(path.join(dir, 'prove'))) return 'Findings: not recorded'
+  try {
+    const mod = await import('./forge-prove.mjs')
+    return mod.findingsLine(mod.loadLedger(dir))
+  } catch (e) {
+    return `Findings: not recorded (forge-prove.mjs could not be loaded: ${String(e && e.message ? e.message : e).split('\n')[0].slice(0, 100)})`
+  }
+}
+const findingsSummary = await findingsSummaryLine()
+
 // ── render ─────────────────────────────────────────────────────────────────────
 const dur = (orch.firstTs && orch.lastTs) ? Math.round((Date.parse(orch.lastTs) - Date.parse(orch.firstTs)) / 60000) : null
 const pad = (s, n) => String(s).padEnd(n)
@@ -393,6 +409,7 @@ L.push(`Verdict: ${verdict} — ${why}.`)
 L.push(crossModel)
 L.push(evidence)
 L.push(qa)
+L.push(findingsSummary)
 L.push('')
 if (!skipped.section) {
   L.push('Open items (SKIPPED.md): none parseable — add a `## Open items` section with `- [ ]`')

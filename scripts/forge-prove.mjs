@@ -15,8 +15,16 @@
 //              <dir>/prove/<id>.json.
 //   check-fix  --id <id>: after the fix, re-run the UNCHANGED proof test once at HEAD and record
 //              fixed / not-fixed / test-changed / not-proven with the commit.
+//   record     --input <file>: write the ledger index <dir>/findings.json — every finding's id,
+//              path (prove / vote / over-cap) and votes. Proof and fix fields in the input are
+//              ignored: they come only from the records `run` and `check-fix` write.
+//   line       print the run summary's line: Findings: N raised · P proven · F fixed · S set
+//              aside · V voted (R refuted).
 //
-// Every subcommand prints ONE JSON line and exits 0; a usage error exits 2. Zero dependencies.
+// forge-evidence.mjs (proof type `finding`, the Proven findings rows) and forge-summary.mjs (the
+// Findings line) import loadLedger / gradeFinding / findingsLine from here.
+//
+// Every subcommand but `line` prints ONE JSON line and exits 0; a usage error exits 2. Zero dependencies.
 // Every subprocess runs with shell: false and, for proof tests, without the host's secrets.
 
 import fs from 'node:fs'
@@ -223,6 +231,85 @@ function runAtBase(cwd, mb, testFile, cmd, timeoutMs) {
   }
 }
 
+// ── the ledger ───────────────────────────────────────────────────────────────
+// <dir>/findings.json is the index (`record`): only these fields are read from it. Each
+// <dir>/prove/<id>.json is a record written by `run` and `check-fix`; a finding's proof, score and
+// fix come only from there, and its proof status is recomputed from the raw runs.
+const PATHS = ['prove', 'vote', 'over-cap']
+function indexEntry(x) {
+  if (!isObj(x) || !ID_RE.test(String(x.id || ''))) return null
+  return {
+    id: x.id,
+    severity: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(x.severity) ? x.severity : 'LOW',
+    file: safeRelPath(x.file) ? posix(x.file) : '',
+    line: Number.isInteger(x.line) && x.line >= 0 ? x.line : 0,
+    summary: String(x.summary || '').slice(0, 300),
+    reviewer: String(x.reviewer || '').slice(0, 60),
+    path: PATHS.includes(x.path) ? x.path : 'vote',
+    votes: Number.isInteger(x.votes) && x.votes >= 0 ? x.votes : 0,
+    real: x.real === true,
+  }
+}
+// null when nothing was recorded; otherwise every finding, index order first.
+export function loadLedger(dir) {
+  let index = []
+  try { index = (readJson(path.join(dir, 'findings.json')).findings || []).map(indexEntry).filter(Boolean) } catch { /* none */ }
+  const records = new Map()
+  let names = []
+  try { names = fs.readdirSync(path.join(dir, 'prove')).filter((n) => /^F\d{1,4}\.json$/.test(n)) } catch { /* none */ }
+  for (const n of names) {
+    try {
+      const r = readJson(path.join(dir, 'prove', n))
+      if (isObj(r) && r.id === n.slice(0, -5)) records.set(r.id, r)
+    } catch { /* an unreadable record proves nothing */ }
+  }
+  if (!index.length && !records.size) return null
+  const seen = new Set(index.map((e) => e.id))
+  const extra = [...records.keys()].filter((id) => !seen.has(id)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
+    .map((id) => indexEntry({ ...records.get(id).finding, id, path: 'prove' }))
+  return [...index, ...extra].map((e) => ({ ...e, record: records.get(e.id) || null }))
+}
+export const isProven = (e) => !!(e && e.record && recomputeProof(e.record).status === 'proven')
+export const lastFix = (e) => (e && e.record && Array.isArray(e.record.fix) && e.record.fix.length ? e.record.fix[e.record.fix.length - 1] : null)
+const decisionOf = (e) => worthFixing(e.record.score, e.record.minScore).decision
+
+export function findingsLine(ledger) {
+  if (!Array.isArray(ledger)) return 'Findings: not recorded'
+  const proven = ledger.filter(isProven)
+  const setAside = proven.filter((e) => decisionOf(e) === 'set-aside')
+  const fixed = proven.filter((e) => decisionOf(e) === 'fix' && (lastFix(e) || {}).status === 'fixed')
+  const voted = ledger.filter((e) => e.votes > 0)
+  return `Findings: ${ledger.length} raised · ${proven.length} proven · ${fixed.length} fixed · ${setAside.length} set aside · ` +
+    `${voted.length} voted (${voted.filter((e) => !e.real).length} refuted)`
+}
+
+// Re-run a record's proof test once at the head (scrubbed env, no shell) and classify it.
+export function rerunProof(rec, { cwd, timeoutMs = 300000 }) {
+  return classOf(observe(runArgv(rec.cmd, { cwd, timeoutMs }), proofMarker(rec.id)))
+}
+
+// The `finding` evidence type. ✅ pass: proven (recomputed) and the unchanged proof test passes
+// now. ❌ fail: proven and it does not. ⚠️ open: anything not proven. Nothing an agent wrote — a
+// status in evidence.json, a proof or fix in the index — is read.
+export function gradeFinding(e, { cwd, timeoutMs, rerun = rerunProof } = {}) {
+  if (!e) return { status: 'open', note: 'not in the findings ledger' }
+  const rec = e.record
+  const proof = rec ? recomputeProof(rec) : null
+  if (!proof || proof.status !== 'proven') {
+    const why = proof ? (proof.status === 'not-reproduced' ? 'not reproduced' : 'invalid test')
+      : e.path === 'over-cap' ? 'not proved (over cap)' : e.path === 'prove' ? 'no proof recorded'
+        : e.votes > 0 ? (e.real ? 'voted real' : 'voted (refuted)') : 'not voted'
+    return { status: 'open', note: `${e.id}: ${why}` }
+  }
+  if (!rec.test || sha256File(path.join(cwd, rec.test.file)) !== rec.test.sha256) {
+    return { status: 'fail', note: `${e.id}: proven; the proof test changed since the proof (or is missing)` }
+  }
+  if (rerun(rec, { cwd, timeoutMs }) === 'pass') return { status: 'pass', note: `${e.id}: proven and fixed` }
+  const fix = lastFix(e)
+  const why = decisionOf(e) === 'set-aside' ? ' (set aside (proven, low value))' : fix && fix.status !== 'fixed' ? ' (proven, fix failed)' : ''
+  return { status: 'fail', note: `${e.id}: proven and not fixed${why}` }
+}
+
 // ── CLI ──────────────────────────────────────────────────────────────────────
 function cliContext(argv) {
   const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : d }
@@ -305,16 +392,37 @@ function cmdCheckFix(ctx) {
     status = 'test-changed'
     reason = 'the proof test changed since the proof (or is missing): a fix never edits it'
   } else {
-    const cls = classOf(observe(runArgv(rec.cmd, { cwd: ctx.cwd, timeoutMs: ctx.timeoutMs }), proofMarker(id)))
+    const cls = rerunProof(rec, { cwd: ctx.cwd, timeoutMs: ctx.timeoutMs })
     status = cls === 'pass' ? 'fixed' : 'not-fixed'
     reason = cls === 'pass' ? 'the unchanged proof test passes' : `the proof test still does not pass (${cls})`
   }
   const commit = git('rev-parse', 'HEAD') || null
-  const uncommitted = !!git('status', '--porcelain', '--', posix(rec.finding.file), posix(rec.test.file))
+  const paths = [rec.finding && rec.finding.file, rec.test && rec.test.file].filter((f) => safeRelPath(f)).map(posix)
+  const uncommitted = paths.length ? !!git('status', '--porcelain', '--', ...paths) : false
   rec.fix = [...(Array.isArray(rec.fix) ? rec.fix : []), { status, commit, uncommitted, at: new Date().toISOString() }]
   writeRecord(ctx, rec)
   if (status === 'fixed' && uncommitted) reason += '; the fix or the proof test is not committed yet'
   return { id, status, commit: status === 'fixed' ? commit : null, reason }
+}
+
+// The ledger index. Only whitelisted fields are kept: a proof, fix or status in the input is dropped.
+function cmdRecord(ctx) {
+  const inArg = ctx.arg('--input', null)
+  if (!inArg) return { usage: 'record needs --input <file>' }
+  const inPath = path.resolve(ctx.cwd, inArg)
+  let x
+  try { x = readJson(inPath) } catch (e) { return { ok: false, recorded: 0, reason: `unreadable input (${String(e.message).split(/\r?\n/)[0]})`, line: findingsLine(loadLedger(ctx.dir)) } }
+  const list = isObj(x) && Array.isArray(x.findings) ? x.findings : []
+  const kept = []
+  const ids = new Set()
+  for (const f of list) {
+    const e = indexEntry(f)
+    if (e && !ids.has(e.id)) { ids.add(e.id); kept.push(e) }
+  }
+  fs.mkdirSync(ctx.dir, { recursive: true })
+  fs.writeFileSync(path.join(ctx.dir, 'findings.json'), JSON.stringify({ schema: 1, recordedAt: new Date().toISOString(), findings: kept }, null, 2) + '\n')
+  if (path.dirname(inPath) === ctx.proveDir) { try { fs.unlinkSync(inPath) } catch { /* already gone */ } }
+  return { ok: true, recorded: kept.length, rejected: list.length - kept.length, line: findingsLine(loadLedger(ctx.dir)) }
 }
 
 function main(argv) {
@@ -325,7 +433,9 @@ function main(argv) {
     if (sub === 'config') out = parseProveConfig(loadForgeJson(ctx.cwd))
     else if (sub === 'run') out = cmdRun(ctx)
     else if (sub === 'check-fix') out = cmdCheckFix(ctx)
-    else out = { usage: `unknown subcommand "${sub}" (want: config | run | check-fix)` }
+    else if (sub === 'record') out = cmdRecord(ctx)
+    else if (sub === 'line') { console.log(findingsLine(loadLedger(ctx.dir))); return 0 }
+    else out = { usage: `unknown subcommand "${sub}" (want: config | run | check-fix | record | line)` }
   } catch (e) {
     out = { status: 'invalid', reason: `forge-prove failed: ${String((e && e.message) || e).split('\n')[0]}` }
   }
