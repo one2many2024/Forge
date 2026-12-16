@@ -30,6 +30,13 @@
 // - isFixed ignores `uncommitted`: "review: check-fix on an uncommitted fix…" failed.
 // - loadLedger builds entries from records when the index is missing: "review: proof records without a
 //   ledger index…" and "review: a ledger recorded on another branch…" failed.
+// - (second review round) run without testPathProblem: "review: run refuses a proof test that is a
+//   directory, ignored…" and "review: run rejects a proof test tracked at HEAD…" failed.
+// - resetLedger without the symbolic-link refusal: "review: config --reset refuses a prove dir that is a
+//   symbolic link" failed.
+// - a validation-rejected test not parked: "review: a proof test rejected at validation … is still
+//   parked…" failed.
+// - loadLedger without the since check: "review: the ledger index records when and at which commit…" failed.
 // Restored after each; the file passes again.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -563,4 +570,28 @@ test('review: config --reset refuses a prove dir that is a symbolic link', () =>
   const r = cli(dir, 'config', '--reset')
   assert.match(String(r.resetError || ''), /link/)
   assert.ok(fs.existsSync(path.join(outside, 'F1.json')), 'nothing outside the repo was deleted')
+})
+
+test('review: a proof test rejected at validation (cmd or input name) is still parked, never left failing in the tree', () => {
+  const { dir } = repoWithBug('parkinvalid')
+  w(dir, 'test/a.proof.test.mjs', proofTest('add', 5, 'F1'))
+  const r = cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file: 'test/a.proof.test.mjs', name: 'add works' }, cmd: [NODE, '-e', '0'] }), '--base', 'main')
+  assert.equal(r.status, 'invalid')
+  assert.ok(!fs.existsSync(path.join(dir, 'test/a.proof.test.mjs')), 'the rejected test left the tree')
+  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/prove/F1.parked/test/a.proof.test.mjs.parked')))
+})
+
+test('review: the ledger index records when and at which commit it was written, and the summary of a later run does not claim it', () => {
+  const { dir, g } = repoWithBug('stamp')
+  w(dir, 'test/add.proof.test.mjs', proofTest('add', 5, 'F1'))
+  cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), score: 4 }), '--base', 'main')
+  const idx = path.join(dir, '.a5c', 'forge', 'prove', 'record.input.json')
+  fs.writeFileSync(idx, JSON.stringify({ findings: [{ id: 'F1', ...finding, path: 'prove' }] }))
+  cli(dir, 'record', '--input', idx)
+  const j = JSON.parse(fs.readFileSync(path.join(dir, '.a5c/forge/findings.json'), 'utf8'))
+  assert.equal(j.head, g('rev-parse', 'HEAD'))
+  assert.match(j.recordedAt, /^\d{4}-\d\d-\d\dT/)
+  const later = new Date(Date.parse(j.recordedAt) + 60000).toISOString()
+  assert.match(P.findingsLine(P.loadLedger(path.join(dir, '.a5c/forge'), { branch: 'feat/x', since: later })), /^Findings: not recorded in this run \(the ledger on disk was recorded /)
+  assert.match(P.findingsLine(P.loadLedger(path.join(dir, '.a5c/forge'), { branch: 'feat/x', since: j.recordedAt })), /^Findings: 1 raised/)
 })
