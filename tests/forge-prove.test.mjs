@@ -472,12 +472,12 @@ test('review: a set-aside or not-proven proof test is moved out of the working t
   const r = cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file: 'test/add.proof.test.mjs', name: 'add works' }, cmd: cmd('test/add.proof.test.mjs'), score: 2 }), '--base', 'main')
   assert.equal(r.decision, 'set-aside')
   assert.ok(!fs.existsSync(path.join(dir, 'test/add.proof.test.mjs')), 'the failing test no longer sits in the tree (the gate stays green)')
-  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/prove/F1.parked/test/add.proof.test.mjs')), 'it is kept under the prove dir')
+  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/prove/F1.parked/test/add.proof.test.mjs.parked')), 'it is kept under the prove dir, renamed so no test or lint glob picks it up')
   w(dir, 'test/pass.test.mjs', proofTest('add', -1, 'F2'))
   const nr = cli(dir, 'run', '--input', input(dir, { id: 'F2', finding, test: { file: 'test/pass.test.mjs', name: 'add works' }, cmd: cmd('test/pass.test.mjs') }), '--base', 'main')
   assert.equal(nr.status, 'not-reproduced')
   assert.ok(!fs.existsSync(path.join(dir, 'test/pass.test.mjs')))
-  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/prove/F2.parked/test/pass.test.mjs')))
+  assert.ok(fs.existsSync(path.join(dir, '.a5c/forge/prove/F2.parked/test/pass.test.mjs.parked')))
 })
 
 test('review: check-fix on an uncommitted fix records it, and the summary line does not count it as fixed', () => {
@@ -535,4 +535,32 @@ test('review: the env scrub drops *_PAT / *_CERT / *_SIGNING names and keeps PAT
 test('review: rerunProof and gradeFinding never throw on a malformed record; the command must name the proof test', () => {
   assert.equal(P.rerunProof({ id: 'F1', cmd: 'node --test x', test: { file: 'x' } }, { cwd: tmp }), 'error')
   assert.equal(P.rerunProof({ id: 'F1', cmd: [NODE, '-e', '0'], test: { file: 'test/a.test.mjs' } }, { cwd: tmp }), 'error')
+})
+
+test('review: run refuses a proof test that is a directory, ignored, inside .git, node_modules or the ledger dir — and moves nothing', () => {
+  const { dir } = repoWithBug('unsafe')
+  w(dir, '.gitignore', '/.env\n')
+  w(dir, '.env', 'SECRET=1\n')
+  w(dir, 'node_modules/pkg/x.test.mjs', '// not a proof\n')
+  w(dir, '.a5c/forge/findings.json', '{}')
+  w(dir, 'test/sub/a.test.mjs', '// a file inside a directory\n')
+  for (const [file, why] of [['.env', /ignored/], ['node_modules/pkg/x.test.mjs', /node_modules|\.git|ledger/], ['.a5c/forge/findings.json', /node_modules|\.git|ledger/], ['test/sub', /regular file/]]) {
+    const r = cli(dir, 'run', '--input', input(dir, { id: 'F1', finding, test: { file, name: 'x' }, cmd: [NODE, '-e', '0', file] }), '--base', 'main')
+    assert.equal(r.status, 'invalid', file)
+    assert.match(r.reason, why, file)
+    assert.ok(fs.existsSync(path.join(dir, file)), `${file} was not moved`)
+  }
+  assert.ok(!fs.existsSync(path.join(dir, '.a5c/forge/prove/F1.parked')), 'nothing was parked')
+})
+
+test('review: config --reset refuses a prove dir that is a symbolic link', () => {
+  const { dir } = repoWithBug('resetlink')
+  const outside = path.join(tmp, 'resetlink-outside')
+  fs.mkdirSync(outside, { recursive: true })
+  fs.writeFileSync(path.join(outside, 'F1.json'), '{}')
+  fs.mkdirSync(path.join(dir, '.a5c', 'forge'), { recursive: true })
+  fs.symlinkSync(outside, path.join(dir, '.a5c', 'forge', 'prove'), process.platform === 'win32' ? 'junction' : 'dir')
+  const r = cli(dir, 'config', '--reset')
+  assert.match(String(r.resetError || ''), /link/)
+  assert.ok(fs.existsSync(path.join(outside, 'F1.json')), 'nothing outside the repo was deleted')
 })
