@@ -14,6 +14,21 @@
 //     fix reviewed by a fix-breaker, with ONE repair round, then "proven, fix failed".
 //
 // Requirement ids: R5, R7, R8, R14, R15, R17, R74 (see .a5c/forge/requirements.json).
+//
+// @mutation-verified (2026-12-16, Windows; each mutation applied alone to workflows/forge-auto.js, this file run, restored)
+// - Prove entered whatever prove:config says (`.enabled` dropped): "R17: prove.enabled false in
+//   .a5c/forge.json — phases and every prompt equal 0.8.0…" and "R74: a prove:config result that is not
+//   an object with enabled === true…" failed.
+// - splitForProof's tie order reversed: "R74: prove:config forwards…", "R14: the cap keeps the top
+//   prove.max by severity, in a stable order…" and "R14: splitForProof … and selectForProof … agree" failed.
+// - fixProven's set-aside check `s < minScore` -> `s <= minScore`: "R15: a proof scored at minScore is fixed…" failed.
+// - a second repair round added: "R8: a fix that does not pass its proof gets ONE repair round…" failed.
+// - the fixer's .catch removed: "review: a fixer, fix-breaker or repair agent that throws never aborts the run…" failed.
+// - findingsResult ignores prove:record's line: "review: the gap audit and the result carry the script's
+//   Findings line…" failed.
+// - prove:config without --reset: "review: the prove prompt asks for a NEW file … the config agent resets
+//   the ledger" failed.
+// Restored after each; the file passes again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

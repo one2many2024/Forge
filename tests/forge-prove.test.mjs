@@ -9,6 +9,28 @@
 // (worth fixing, minScore at its boundary), R75 (the assertion tied to the finding, the control
 // at the base commit, runs isolated from the host environment), R11/R18 (the summary line).
 // Zero dependencies, no network: every repo below is a temp git repo, every test run is node --test.
+//
+// @mutation-verified (2026-12-16, Windows; each mutation applied alone to scripts/forge-prove.mjs, this file run, restored)
+// - worthFixing `score >= min` -> `score > min`: "R15: worthFixing — a score at minScore is fixed…" failed.
+// - classOf checks the marker before runner-level setup errors: "R13: classifyRun — a loader or runner
+//   setup error is "setup" even when the marker shows up…" failed.
+// - classOf ignores the generic SyntaxError/ImportError pattern: "R13: classifyRun — a SyntaxError or
+//   ImportError is "setup" without the marker…" failed.
+// - the flaky check (`h[0] !== h[1]`) disabled: "R13: decideProof — flaky…" and "R6: run — a flaky test…" failed.
+// - the base-fails-on-the-marker branch disabled (falls to the sanity case): "R13: decideProof — a test
+//   that fails on its marker at the base too is a failing control…" failed.
+// - scrubbedEnv keeps every variable: "R75: run — the proof test runs without the host's secrets…" and
+//   "review: the env scrub drops *_PAT…" failed.
+// - no merge base -> base = null (silent sanity fallback): "review: a base run that cannot be set up is
+//   "control unavailable"…" failed.
+// - no parking of a test that will not be fixed: "R75: run — code new on the branch…" and "review: a
+//   set-aside or not-proven proof test is moved out…" failed.
+// - config --reset keeps findings.json: "review: config --reset clears…" failed.
+// - loadLedger joins a record by id alone: "review: a stale proof record…" failed.
+// - isFixed ignores `uncommitted`: "review: check-fix on an uncommitted fix…" failed.
+// - loadLedger builds entries from records when the index is missing: "review: proof records without a
+//   ledger index…" and "review: a ledger recorded on another branch…" failed.
+// Restored after each; the file passes again.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -116,6 +138,14 @@ test('R13: decideProof — a failing control → invalid test', () => {
   const r = D(['assertion', 'assertion'], 'setup', 'assertion')
   assert.equal(r.status, 'invalid')
   assert.match(r.reason, /control/)
+})
+
+test('R13: decideProof — a test that fails on its marker at the base too is a failing control, even with a passing sanity case', () => {
+  const r = D(['assertion', 'assertion'], 'assertion', 'pass')
+  assert.equal(r.status, 'invalid')
+  assert.match(r.reason, /failing control/)
+  assert.equal(D(['assertion', 'assertion'], 'other', 'pass').status, 'proven', 'a base run that fails without the marker is new code: the sanity case decides')
+  assert.equal(D(['assertion', 'assertion'], 'error', 'pass').status, 'invalid', 'a base run that could not be set up is never replaced by the sanity case')
 })
 
 test('R75: decideProof — new code (absent at base) proves only with a passing sanity case at the head', () => {

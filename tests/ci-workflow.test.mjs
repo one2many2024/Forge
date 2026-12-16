@@ -31,6 +31,9 @@
 //     (accepts 0); moved it before the `node --test` step; and separately deleted the
 //     `grep -qx '# todo 0' qa.tap` step: "A1: browser-qa requires a non-zero pass count and no
 //     todo…" failed each time.
+//
+// @mutation-verified (0.9.0, 2026-12-16, Windows): deleting the test job's `fetch-depth: 0` line made "A1: the test job
+//   checks out the full history (fetch-depth: 0)…" fail. Restored; the file passes again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'

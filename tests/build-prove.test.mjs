@@ -6,6 +6,13 @@
 // untouched (tests/build-qa.test.mjs strips both marked blocks and compares with 0.7.0).
 //
 // Requirement ids: R4, R17, R73, R74 (see .a5c/forge/requirements.json).
+//
+// @mutation-verified (2026-12-16, Windows; each mutation applied alone, this file run, restored)
+// - build.md's block lost `FORGE-PROOF:<id>`: "R17: build.md — the block runs Review → Prove → Verify →
+//   Resolve…" failed.
+// - the CHANGELOG 0.9.0 credit lost the source SHA: "R4: the CHANGELOG 0.9.0 entry describes proven
+//   findings and credits the method source…" failed.
+// Restored after each; the file passes again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

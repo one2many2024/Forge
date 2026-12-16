@@ -16,6 +16,11 @@
 //     removed equals the 0.7.0 build.md" failed.
 //   - Deleted the draft -> QA -> ready sentence from ship.md's "Runs unattended" bullet: "R1:
 //     ship.md describes draft -> QA -> ready…" failed.
+//
+// @mutation-verified (0.9.0, 2026-12-16, Windows, after the forge-prove block was added and the R1 parity test learned
+//   to strip it): a line added to build.md outside both marked blocks made "R1: build.md with the
+//   forge-qa block removed equals the 0.7.0 build.md" fail; the same line inside the forge-prove block
+//   (the control) left the file green. Restored; 10/10 pass.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

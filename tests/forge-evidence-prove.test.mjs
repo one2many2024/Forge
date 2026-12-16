@@ -9,6 +9,16 @@
 // ignored: the script recomputes from its own run records and re-runs the test.
 //
 // Requirement ids: R10, R12, R16, R18 (see .a5c/forge/requirements.json).
+//
+// @mutation-verified (2026-12-16, Windows; each mutation applied alone, this file run, restored)
+// - gradeFinding never re-runs the proof test (always 'pass'): "R16: a proven finding whose proof test
+//   still fails is ❌…" failed.
+// - gradeFinding treats an index entry with path 'prove' as proven: "R16: a proven finding…", "R16: a
+//   proof or fix status written into the ledger index is ignored…" and two R10/R12 tests failed.
+// - forge-evidence.mjs drops the section when forge-prove.mjs is missing: "review: with a ledger on disk
+//   but forge-prove.mjs missing…" failed.
+// - forge-summary.mjs no longer prints the Findings line: both R18 summary tests failed.
+// Restored after each; the file passes again.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
