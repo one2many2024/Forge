@@ -372,7 +372,7 @@ async function findingsSummaryLine() {
   if (!fs.existsSync(path.join(dir, 'findings.json')) && !fs.existsSync(path.join(dir, 'prove'))) return 'Findings: not recorded'
   try {
     const mod = await import('./forge-prove.mjs')
-    return mod.findingsLine(mod.loadLedger(dir))
+    return mod.findingsLine(mod.loadLedger(dir, { branch: git('rev-parse --abbrev-ref HEAD') || null }))
   } catch (e) {
     return `Findings: not recorded (forge-prove.mjs could not be loaded: ${String(e && e.message ? e.message : e).split('\n')[0].slice(0, 100)})`
   }

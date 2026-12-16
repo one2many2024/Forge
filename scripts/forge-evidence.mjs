@@ -582,10 +582,12 @@ async function report() {
   if (usesFinding || hasLedger) {
     try { PROVE = await import('./forge-prove.mjs') } catch (e) { proveLoadError = String(e && e.message ? e.message : e).split('\n')[0] }
   }
-  const ledger = PROVE && !branchNote ? PROVE.loadLedger(DIR) : null
+  // The ledger of THIS branch only (forge-prove.mjs drops another branch's data and says so).
+  const ledger = PROVE && !branchNote ? PROVE.loadLedger(DIR, { branch }) : null
+  const ledgerEntries = ledger && ledger.indexed ? ledger.entries : []
   const graded = new Map()
   const gradeId = (id) => {
-    if (!graded.has(id)) graded.set(id, PROVE.gradeFinding(ledger ? ledger.find((e) => e.id === id) : null, { cwd: CWD, timeoutMs: TIMEOUT_MS }))
+    if (!graded.has(id)) graded.set(id, PROVE.gradeFinding(ledgerEntries.find((e) => e.id === id) || null, { cwd: CWD, timeoutMs: TIMEOUT_MS }))
     return graded.get(id)
   }
   const verifierNote = verifier && verifier.map ? 'Statuses taken from the repo\'s own `npm run verify:acceptance` report.'
@@ -653,16 +655,21 @@ async function report() {
   const refutedLines = QA && !branchNote && (usesQa || (qa && qa.enabled)) ? QA.refutedQaLines(qa) : []
 
   let findings = null
-  if (ledger) {
+  if (hasLedger && !PROVE && !branchNote) {
+    // A ledger is on disk but its grader is not: say so, never drop the section.
+    findings = { line: `Findings: not graded — scripts/forge-prove.mjs could not be loaded (${proveLoadError || 'missing'})`, rows: [] }
+    openItems.push(`Proven findings not graded: copy scripts/forge-prove.mjs beside forge-evidence.mjs (${proveLoadError || 'missing'})`)
+  } else if (ledger) {
     findings = { line: PROVE.findingsLine(ledger), rows: [] }
-    for (const e of ledger.filter(PROVE.isProven)) {
+    for (const e of ledgerEntries.filter(PROVE.isProven)) {
       const g = gradeId(e.id)
       const fix = PROVE.lastFix(e)
       const rec = e.record
-      findings.rows.push({ id: e.id, severity: e.severity, summary: e.summary, where: `${e.file || (rec.finding && rec.finding.file) || '?'}:${e.line || (rec.finding && rec.finding.line) || '?'}`,
-        test: { file: rec.test ? rec.test.file : '?', name: rec.test ? rec.test.name : '?' },
-        commit: fix && fix.status === 'fixed' && fix.commit ? String(fix.commit).slice(0, 7) : '—', score: Number.isInteger(rec.score) ? rec.score : '—', status: g.status, note: g.note })
-      if (g.status !== 'pass') openItems.push(`${e.id} ${ICON[g.status]}: ${g.note.replace(/^F\d+: /, '')} — ${e.file}:${e.line} ${e.summary}`)
+      const where = `${e.file || (rec.finding && rec.finding.file) || '?'}:${e.line || (rec.finding && rec.finding.line) || '?'}`
+      const commit = !fix || fix.status !== 'fixed' ? '—' : fix.uncommitted !== false ? '— (uncommitted)' : fix.commit ? String(fix.commit).slice(0, 7) : '—'
+      findings.rows.push({ id: e.id, severity: e.severity, summary: e.summary, where, commit, status: g.status, note: g.note,
+        test: { file: rec.test ? rec.test.file : '?', name: rec.test ? rec.test.name : '?' }, score: Number.isInteger(rec.score) ? rec.score : '—' })
+      if (g.status !== 'pass') openItems.push(cell(`${e.id} ${ICON[g.status]}: ${g.note.replace(/^F\d+: /, '')} — ${where} ${e.summary}`))
     }
   }
   const section = render({ req, rows, totals, ci, dr, branchNote, openItems, verifierNote, qaItems, refutedLines, findings })

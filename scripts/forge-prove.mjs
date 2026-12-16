@@ -7,8 +7,8 @@
 // "The skeptic", "Fix the code", "Review the fix", "Repair a failed fix". No prompt or code was
 // copied; the rules below are Forge's own.
 //
-//   config     print the prove block of .a5c/forge.json, with its defaults ({ enabled, max,
-//              minScore, warnings }).
+//   config     [--reset] print the prove block of .a5c/forge.json, with its defaults ({ enabled,
+//              max, minScore, warnings }); --reset first clears the previous run's ledger.
 //   run        --input <file> [--min-score n]: run one proof test (written by a verifier agent in the
 //              repo's own framework) twice on the head, then a control, and record proven /
 //              not-reproduced / invalid, the 1–5 worth-fixing score and fix / set-aside in
@@ -79,12 +79,16 @@ export function selectForProof(findings, max) {
   return { prove: ranked.slice(0, n), overCap: ranked.slice(n), vote: list.filter((f) => !provable(f)) }
 }
 
-// The proof test's failing assertion must carry this marker in its message: it ties the failure
-// to the finding, so a crash, a broken fixture or another bug's assertion never counts.
+// The proof test's failing assertion must carry this marker in its message (never in the test's
+// name): it ties the failure to the finding. It is a strong signal, not a proof: a runner that
+// prints source around an error (a code frame, a pytest traceback) can show the marker too.
 export const proofMarker = (id) => `FORGE-PROOF:${id}`
 
-// Output that means the test never reached its assertion: it could not load or set up.
-const SETUP_RE = /ERR_MODULE_NOT_FOUND|Cannot find module|Test suite failed to run|ModuleNotFoundError|ImportError|SyntaxError|Cannot use import statement outside a module|ERR_UNKNOWN_FILE_EXTENSION|Failed to load url|error TS\d{4}/
+// Loader and runner errors: the test never ran, whatever else the output shows.
+const RUNNER_SETUP_RE = /ERR_MODULE_NOT_FOUND|Cannot find module|Test suite failed to run|ImportError while importing test module|Cannot use import statement outside a module|ERR_UNKNOWN_FILE_EXTENSION|Failed to load url|error TS\d{4}/
+// Errors that are usually a load failure but can be the bug itself (a parser throwing on valid
+// input): a setup error only when the finding's marker is absent.
+const GENERIC_SETUP_RE = /SyntaxError|ModuleNotFoundError|ImportError/
 
 // What one run shows, kept in the record so a reader can recompute the class without the output.
 export function observe(r, marker) {
@@ -92,7 +96,8 @@ export function observe(r, marker) {
   return {
     code: r && typeof r.code === 'number' ? r.code : null,
     error: (r && r.error) || null,
-    setupSeen: SETUP_RE.test(out),
+    setupSeen: RUNNER_SETUP_RE.test(out),
+    genericSetupSeen: GENERIC_SETUP_RE.test(out),
     markerSeen: new RegExp(`${escapeRe(marker)}(?![0-9])`).test(out),
     excerpt: out.trim().slice(-1500),
   }
@@ -101,13 +106,16 @@ export function classOf(o) {
   if (!o || o.error || typeof o.code !== 'number') return 'error'
   if (o.code === 0) return 'pass'
   if (o.setupSeen) return 'setup'
-  return o.markerSeen ? 'assertion' : 'other'
+  if (o.markerSeen) return 'assertion'
+  return o.genericSetupSeen ? 'setup' : 'other'
 }
 // pass | assertion (failed on its own marker) | setup (import/setup error) | other | error
 export const classifyRun = (r, marker) => classOf(observe(r, marker))
 
-// head: the two head runs' classes; base: the class at the base commit, or null when the finding's
-// file does not exist there; sanity: the sanity case's class at the head, or null when none.
+// head: the two head runs' classes. base: the class at the base commit; null when the finding's
+// file does not exist there; 'error' when the base run could not be set up. sanity: the sanity
+// case's class at the head, or null when none. A base run that cannot load the test ('setup') or
+// fails without the marker ('other') means the code is new on the branch: the sanity case decides.
 export function decideProof({ head, base, sanity }) {
   const h = Array.isArray(head) ? head : []
   if (h.length !== 2) return { status: 'invalid', reason: 'the proof test did not run twice on the head', control: null }
@@ -117,9 +125,8 @@ export function decideProof({ head, base, sanity }) {
   if (h[0] !== h[1]) return { status: 'not-reproduced', reason: 'flaky: the two runs on the head differ', control: null }
   if (h[0] === 'pass') return { status: 'not-reproduced', reason: 'the proof test passes on the head', control: null }
   if (base === 'pass') return { status: 'proven', reason: 'fails twice on the head for its assertion and passes at the base commit', control: 'base' }
-  if (base !== null && base !== undefined && base !== 'setup') {
-    return { status: 'invalid', reason: `failing control: the proof test does not pass at the base commit (${base})`, control: 'base' }
-  }
+  if (base === 'error') return { status: 'invalid', reason: 'control unavailable: the run at the base commit could not be set up, errored or timed out', control: 'base' }
+  if (base === 'assertion') return { status: 'invalid', reason: 'failing control: the proof test fails at the base commit too (the bug is not this change\'s)', control: 'base' }
   if (sanity === null || sanity === undefined) {
     return { status: 'invalid', reason: 'no control: the test cannot run at the base commit and no sanity case was given', control: null }
   }
@@ -158,9 +165,10 @@ export function safeRelPath(p) {
 }
 const isArgv = (a) => Array.isArray(a) && a.length > 0 && a.length <= 64 && a.every((x) => typeof x === 'string' && x.length > 0 && x.length < 4096 && !/[\0\r\n]/.test(x))
 
-// The proof test sees no host secret: anything that looks like a key, token or password is
-// dropped, and the run is marked as CI.
-const SECRET_ENV_RE = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|PRIVATE|SESSION|COOKIE|AUTH|DSN|CONNECTION_?STRING|DATABASE_URL|WEBHOOK/i
+// The proof test runs without secret-named environment variables: anything named like a key,
+// token, password or certificate is dropped, and the run is marked as CI. Secrets kept in files
+// (an .env in the repo) are out of its reach only for the base run, not for the head runs.
+const SECRET_ENV_RE = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|PRIVATE|SESSION|COOKIE|AUTH|DSN|CONNECTION_?STRING|DATABASE_URL|WEBHOOK|(^|_)(PAT|CERT|SIGNING)(_|$)/i
 export function scrubbedEnv(env = process.env) {
   const out = {}
   for (const [k, v] of Object.entries(env)) if (!SECRET_ENV_RE.test(k)) out[k] = v
@@ -186,33 +194,43 @@ export function runArgv(argv, { cwd, timeoutMs }) {
   }
 }
 
+// git output, trimmed; null when git fails (kept apart from an empty answer).
 function makeGit(cwd) {
-  return (...a) => { try { return execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' } }
+  return (...a) => { try { return execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return null } }
 }
 function gitOk(cwd, ...a) {
   try { execFileSync('git', a, { cwd, stdio: 'ignore' }); return true } catch { return false }
+}
+function gitErr(cwd, ...a) {
+  const r = spawnSync('git', a, { cwd, encoding: 'utf8' })
+  return r.status === 0 ? null : (String(r.stderr || '').trim().split(/\r?\n/)[0] || (r.error && r.error.message) || `git exit ${r.status}`)
 }
 function mergeBase(cwd, base) {
   const git = makeGit(cwd)
   const ref = /^origin\//.test(base) ? base : (git('rev-parse', '--verify', '--quiet', `origin/${base}`) ? `origin/${base}` : base)
   return git('merge-base', ref, 'HEAD') || null
 }
+const setupError = (why) => ({ code: null, error: why, stdout: '', stderr: '' })
 
 // Run the proof test at the base commit, in a throwaway worktree that holds the base's files plus
 // the proof test. node_modules is linked in (never copied); the link is removed before the
-// worktree is, so nothing behind it is ever deleted. null = could not set up the worktree.
-function runAtBase(cwd, mb, testFile, cmd, timeoutMs) {
+// worktree is, so nothing behind it is ever deleted. A worktree or link that cannot be set up is
+// returned as an error run (control unavailable), never as "the code is new".
+function runAtBase(cwd, mb, testFile, cmd, timeoutMs, id) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-prove-'))
-  const wt = path.join(tmp, 'base')
+  const wt = path.join(tmp, `base-${id}`)
   const link = path.join(wt, 'node_modules')
   let linked = false
   try {
-    if (!gitOk(cwd, 'worktree', 'add', '--detach', wt, mb)) return null
+    const addErr = gitErr(cwd, 'worktree', 'add', '--detach', wt, mb)
+    if (addErr) return setupError(`base worktree could not be created: ${addErr}`)
     fs.mkdirSync(path.dirname(path.join(wt, testFile)), { recursive: true })
     fs.copyFileSync(path.join(cwd, testFile), path.join(wt, testFile))
     const nm = path.join(cwd, 'node_modules')
     if (fs.existsSync(nm) && !fs.existsSync(link)) {
-      try { fs.symlinkSync(nm, link, process.platform === 'win32' ? 'junction' : 'dir'); linked = true } catch { /* runs without */ }
+      try { fs.symlinkSync(nm, link, process.platform === 'win32' ? 'junction' : 'dir'); linked = true } catch (e) {
+        return setupError(`node_modules could not be linked into the base worktree: ${String(e.message).split(/\r?\n/)[0]}`)
+      }
     }
     return runArgv(cmd, { cwd: wt, timeoutMs })
   } finally {
@@ -232,10 +250,15 @@ function runAtBase(cwd, mb, testFile, cmd, timeoutMs) {
 }
 
 // ── the ledger ───────────────────────────────────────────────────────────────
-// <dir>/findings.json is the index (`record`): only these fields are read from it. Each
-// <dir>/prove/<id>.json is a record written by `run` and `check-fix`; a finding's proof, score and
-// fix come only from there, and its proof status is recomputed from the raw runs.
+// <dir>/findings.json is the index (`record`): only these fields are read from it, and it carries
+// the branch it was recorded on. Each <dir>/prove/<id>.json is a record written by `run` and
+// `check-fix`; a finding's proof, score and fix come only from there, and its proof status is
+// recomputed from the raw runs. Both are working-tree files: the checks here (a recomputed status,
+// the proof test's hash, a command that must name the test, a fresh re-run, the branch) catch
+// drift, stale data and a changed test, not a deliberate forgery of a record; the record is in
+// the PR diff for a reviewer to see.
 const PATHS = ['prove', 'vote', 'over-cap']
+const oneLine = (s, n) => String(s ?? '').replace(/[\r\n]+/g, ' ').slice(0, n)
 function indexEntry(x) {
   if (!isObj(x) || !ID_RE.test(String(x.id || ''))) return null
   return {
@@ -243,54 +266,94 @@ function indexEntry(x) {
     severity: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(x.severity) ? x.severity : 'LOW',
     file: safeRelPath(x.file) ? posix(x.file) : '',
     line: Number.isInteger(x.line) && x.line >= 0 ? x.line : 0,
-    summary: String(x.summary || '').slice(0, 300),
-    reviewer: String(x.reviewer || '').slice(0, 60),
+    summary: oneLine(x.summary, 300),
+    reviewer: oneLine(x.reviewer, 60),
     path: PATHS.includes(x.path) ? x.path : 'vote',
     votes: Number.isInteger(x.votes) && x.votes >= 0 ? x.votes : 0,
     real: x.real === true,
   }
 }
-// null when nothing was recorded; otherwise every finding, index order first.
-export function loadLedger(dir) {
-  let index = []
-  try { index = (readJson(path.join(dir, 'findings.json')).findings || []).map(indexEntry).filter(Boolean) } catch { /* none */ }
+const sameFinding = (e, rec) => isObj(rec.finding) && posix(rec.finding.file || '') === e.file && Number(rec.finding.line) === e.line
+
+// The ledger, or null when nothing was recorded: { entries, warnings, indexed, records }. A record
+// joins an index entry only when it names the same file:line. An index or record from another
+// branch, a record the index does not list and an unreadable file are left out, and said so in
+// `warnings`. Without an index there are no entries: the counts would be wrong, not just smaller.
+export function loadLedger(dir, { branch = null } = {}) {
+  const warnings = []
+  let index = null
+  const indexFile = path.join(dir, 'findings.json')
+  if (fs.existsSync(indexFile)) {
+    try {
+      const j = readJson(indexFile)
+      if (branch && j.branch && j.branch !== branch) warnings.push(`ledger index from branch ${oneLine(j.branch, 100)} ignored`)
+      else index = (Array.isArray(j.findings) ? j.findings : []).map(indexEntry).filter(Boolean)
+    } catch (e) { warnings.push(`findings.json unreadable (${oneLine(e.message, 80)})`) }
+  }
   const records = new Map()
   let names = []
-  try { names = fs.readdirSync(path.join(dir, 'prove')).filter((n) => /^F\d{1,4}\.json$/.test(n)) } catch { /* none */ }
+  try { names = fs.readdirSync(path.join(dir, 'prove')).filter((n) => /^F\d{1,4}\.json$/.test(n)) } catch { /* no prove dir: no records */ }
   for (const n of names) {
-    try {
-      const r = readJson(path.join(dir, 'prove', n))
-      if (isObj(r) && r.id === n.slice(0, -5)) records.set(r.id, r)
-    } catch { /* an unreadable record proves nothing */ }
+    let r
+    try { r = readJson(path.join(dir, 'prove', n)) } catch (e) { warnings.push(`${n} unreadable (${oneLine(e.message, 80)})`); continue }
+    if (!isObj(r) || r.id !== n.slice(0, -5)) { warnings.push(`${n} is not a proof record`); continue }
+    if (branch && r.branch && r.branch !== branch) { warnings.push(`${n} from branch ${oneLine(r.branch, 100)} ignored`); continue }
+    records.set(r.id, r)
   }
-  if (!index.length && !records.size) return null
-  const seen = new Set(index.map((e) => e.id))
-  const extra = [...records.keys()].filter((id) => !seen.has(id)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
-    .map((id) => indexEntry({ ...records.get(id).finding, id, path: 'prove' }))
-  return [...index, ...extra].map((e) => ({ ...e, record: records.get(e.id) || null }))
+  if (!index) return records.size || warnings.length ? { entries: [], warnings, indexed: false, records: records.size } : null
+  const entries = index.map((e) => {
+    const r = records.get(e.id)
+    if (r && !sameFinding(e, r)) warnings.push(`${e.id}.json names another finding (stale) and is ignored`)
+    return { ...e, record: r && sameFinding(e, r) ? r : null }
+  })
+  const listed = new Set(index.map((e) => e.id))
+  const stray = [...records.keys()].filter((id) => !listed.has(id))
+  if (stray.length) warnings.push(`${stray.length} stale proof record(s) not in the index ignored (${stray.join(', ')})`)
+  return { entries, warnings, indexed: true, records: records.size }
 }
 export const isProven = (e) => !!(e && e.record && recomputeProof(e.record).status === 'proven')
 export const lastFix = (e) => (e && e.record && Array.isArray(e.record.fix) && e.record.fix.length ? e.record.fix[e.record.fix.length - 1] : null)
 const decisionOf = (e) => worthFixing(e.record.score, e.record.minScore).decision
+// Fixed means: worth fixing, check-fix said fixed, and the fix was committed when it did.
+export const isFixed = (e) => { const f = lastFix(e); return isProven(e) && decisionOf(e) === 'fix' && !!f && f.status === 'fixed' && f.uncommitted === false }
 
+// The run summary's line. Accepts the ledger from loadLedger, or a plain list of entries.
 export function findingsLine(ledger) {
-  if (!Array.isArray(ledger)) return 'Findings: not recorded'
-  const proven = ledger.filter(isProven)
+  if (!ledger) return 'Findings: not recorded'
+  const l = Array.isArray(ledger) ? { entries: ledger, warnings: [], indexed: true, records: 0 } : ledger
+  const warnings = Array.isArray(l.warnings) ? l.warnings : []
+  if (!l.indexed) {
+    const why = [l.records ? `no ledger index; ${l.records} proof record(s) on disk` : '', ...warnings].filter(Boolean).join('; ')
+    return `Findings: not recorded (${why || 'no ledger index'})`
+  }
+  const list = l.entries
+  const proven = list.filter(isProven)
   const setAside = proven.filter((e) => decisionOf(e) === 'set-aside')
-  const fixed = proven.filter((e) => decisionOf(e) === 'fix' && (lastFix(e) || {}).status === 'fixed')
-  const voted = ledger.filter((e) => e.votes > 0)
-  return `Findings: ${ledger.length} raised · ${proven.length} proven · ${fixed.length} fixed · ${setAside.length} set aside · ` +
-    `${voted.length} voted (${voted.filter((e) => !e.real).length} refuted)`
+  const voted = list.filter((e) => e.votes > 0)
+  return `Findings: ${list.length} raised · ${proven.length} proven · ${list.filter(isFixed).length} fixed · ${setAside.length} set aside · ` +
+    `${voted.length} voted (${voted.filter((e) => !e.real).length} refuted)${warnings.length ? ` (⚠️ ${warnings.join('; ')})` : ''}`
 }
 
-// Re-run a record's proof test once at the head (scrubbed env, no shell) and classify it.
+// A recorded proof command must be an argv array that names the proof test file.
+export const cmdNamesTest = (cmd, file) => isArgv(cmd) && safeRelPath(file) && cmd.some((a) => posix(a).includes(posix(file)))
+// Re-run a record's proof test once at the head (scrubbed env, no shell) and classify it. A record
+// whose command is malformed or does not name its test is an 'error', never a throw.
 export function rerunProof(rec, { cwd, timeoutMs = 300000 }) {
+  if (!isObj(rec) || !isObj(rec.test) || !cmdNamesTest(rec.cmd, rec.test.file)) return 'error'
   return classOf(observe(runArgv(rec.cmd, { cwd, timeoutMs }), proofMarker(rec.id)))
 }
+// Paths with uncommitted changes right now; null when git cannot tell.
+function dirtyNow(cwd, files) {
+  const ok = files.filter((f) => safeRelPath(f)).map(posix)
+  if (!ok.length) return null
+  const out = makeGit(cwd)('status', '--porcelain', '--', ...ok)
+  return out === null ? null : !!out
+}
 
-// The `finding` evidence type. ✅ pass: proven (recomputed) and the unchanged proof test passes
-// now. ❌ fail: proven and it does not. ⚠️ open: anything not proven. Nothing an agent wrote — a
-// status in evidence.json, a proof or fix in the index — is read.
+// The `finding` evidence type. ✅ pass: proven (recomputed), the unchanged proof test passes now
+// and the fix is committed. ❌ fail: proven and not fixed (set aside, the fix failed, or the test
+// changed). ⚠️ open: not proven, or fixed only in the working tree. A status an agent wrote (in
+// evidence.json, or a proof or fix field in the index) is never read.
 export function gradeFinding(e, { cwd, timeoutMs, rerun = rerunProof } = {}) {
   if (!e) return { status: 'open', note: 'not in the findings ledger' }
   const rec = e.record
@@ -301,13 +364,16 @@ export function gradeFinding(e, { cwd, timeoutMs, rerun = rerunProof } = {}) {
         : e.votes > 0 ? (e.real ? 'voted real' : 'voted (refuted)') : 'not voted'
     return { status: 'open', note: `${e.id}: ${why}` }
   }
-  if (!rec.test || sha256File(path.join(cwd, rec.test.file)) !== rec.test.sha256) {
+  if (decisionOf(e) === 'set-aside') return { status: 'fail', note: `${e.id}: proven and not fixed (set aside (proven, low value))` }
+  if (!isObj(rec.test) || !safeRelPath(rec.test.file) || sha256File(path.join(cwd, rec.test.file)) !== rec.test.sha256) {
     return { status: 'fail', note: `${e.id}: proven; the proof test changed since the proof (or is missing)` }
   }
-  if (rerun(rec, { cwd, timeoutMs }) === 'pass') return { status: 'pass', note: `${e.id}: proven and fixed` }
+  const cls = rerun(rec, { cwd, timeoutMs })
   const fix = lastFix(e)
-  const why = decisionOf(e) === 'set-aside' ? ' (set aside (proven, low value))' : fix && fix.status !== 'fixed' ? ' (proven, fix failed)' : ''
-  return { status: 'fail', note: `${e.id}: proven and not fixed${why}` }
+  if (cls !== 'pass') return { status: 'fail', note: `${e.id}: proven and not fixed${fix && fix.status !== 'fixed' ? ' (proven, fix failed)' : ''}` }
+  const dirty = dirtyNow(cwd, [rec.finding && rec.finding.file, rec.test.file])
+  if (dirty !== false) return { status: 'open', note: `${e.id}: fixed only in the working tree (${dirty === null ? 'git could not tell' : 'not committed'})` }
+  return { status: 'pass', note: `${e.id}: proven and fixed` }
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
@@ -315,13 +381,27 @@ function cliContext(argv) {
   const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : d }
   const cwd = path.resolve(arg('--cwd', process.cwd()))
   const dir = path.resolve(cwd, arg('--dir', path.join('.a5c', 'forge')))
-  return { arg, cwd, dir, proveDir: path.join(dir, 'prove'), timeoutMs: (Number(arg('--timeout', '300')) || 300) * 1000 }
+  const secs = Math.min(3600, Math.max(1, Math.floor(Number(arg('--timeout', '300')) || 300)))
+  return { arg, flag: (k) => argv.includes(k), cwd, dir, proveDir: path.join(dir, 'prove'), timeoutMs: secs * 1000 }
 }
 function loadForgeJson(cwd) { try { return readJson(path.join(cwd, '.a5c', 'forge.json')) } catch { return null } }
 const recordPath = (ctx, id) => path.join(ctx.proveDir, `${id}.json`)
+const currentBranch = (cwd) => makeGit(cwd)('rev-parse', '--abbrev-ref', 'HEAD') || null
 function writeRecord(ctx, rec) {
   fs.mkdirSync(ctx.proveDir, { recursive: true })
   fs.writeFileSync(recordPath(ctx, rec.id), JSON.stringify(rec, null, 2) + '\n')
+}
+
+// Start of a run: drop the previous run's ledger, records, inputs and parked tests (ids restart at
+// F1 every run, so leftovers would be joined to unrelated findings). Nothing else is touched.
+function resetLedger(ctx) {
+  let n = 0
+  const rm = (p) => { if (fs.existsSync(p)) { fs.rmSync(p, { recursive: true, force: true }); n += 1 } }
+  rm(path.join(ctx.dir, 'findings.json'))
+  let names = []
+  try { names = fs.readdirSync(ctx.proveDir) } catch { /* no prove dir yet */ }
+  for (const nm of names) if (/^(F\d{1,4}(\.input\.json|\.json|\.parked)|record\.input\.json)$/.test(nm)) rm(path.join(ctx.proveDir, nm))
+  return n
 }
 
 function validateRunInput(x) {
@@ -330,8 +410,20 @@ function validateRunInput(x) {
   if (!isObj(x.finding) || !safeRelPath(x.finding.file)) return 'bad input: finding.file must be a path inside the repo'
   if (!isObj(x.test) || !safeRelPath(x.test.file) || typeof x.test.name !== 'string' || !x.test.name) return 'bad input: test.file must be a path inside the repo, with a test.name'
   if (!isArgv(x.cmd)) return 'bad input: cmd must be an argv array of strings (no shell)'
+  if (!cmdNamesTest(x.cmd, x.test.file)) return 'bad input: cmd must name the proof test file'
   if (x.sanityCmd !== undefined && x.sanityCmd !== null && !isArgv(x.sanityCmd)) return 'bad input: sanityCmd must be an argv array of strings (no shell)'
   return null
+}
+
+// A proof test that will not be fixed (not proven, or set aside) is moved out of the working tree,
+// so a deliberately failing test never turns the gate red; it is kept under <dir>/prove/<id>.parked.
+function park(ctx, id, file) {
+  const from = path.join(ctx.cwd, file)
+  if (!fs.existsSync(from)) return null
+  const to = path.join(ctx.proveDir, `${id}.parked`, file)
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  fs.renameSync(from, to)
+  return posix(path.relative(ctx.cwd, to))
 }
 
 function cmdRun(ctx) {
@@ -339,26 +431,26 @@ function cmdRun(ctx) {
   if (!inArg) return { usage: 'run needs --input <file>' }
   const inPath = path.resolve(ctx.cwd, inArg)
   let x
-  try { x = readJson(inPath) } catch (e) { return { status: 'invalid', reason: `bad input: unreadable (${String(e.message).split('\n')[0]})` } }
-  const bad = validateRunInput(x)
+  try { x = readJson(inPath) } catch (e) { return { status: 'invalid', reason: `bad input: unreadable (${oneLine(e.message, 120)})` } }
+  const named = path.dirname(inPath) !== ctx.proveDir || path.basename(inPath) === `${x && x.id}.input.json`
+  const bad = validateRunInput(x) || (!named ? `bad input: ${path.basename(inPath)} must be named after its id (${x.id}.input.json)` : null) ||
+    (gitOk(ctx.cwd, 'ls-files', '--error-unmatch', '--', posix(x.test.file)) ? 'bad input: the proof test must be a new file (it is tracked at HEAD)' : null)
   if (bad) return { id: x && ID_RE.test(String(x.id || '')) ? x.id : null, status: 'invalid', reason: bad }
   const id = x.id
   const marker = proofMarker(id)
   const testFile = posix(x.test.file)
   const once = (cmd, cwd) => observe(runArgv(cmd, { cwd, timeoutMs: ctx.timeoutMs }), marker)
   const head = fs.existsSync(path.join(ctx.cwd, testFile)) ? [once(x.cmd, ctx.cwd), once(x.cmd, ctx.cwd)]
-    : [{ code: null, error: `proof test not found: ${testFile}`, setupSeen: false, markerSeen: false, excerpt: '' }, { code: null, error: 'not run', setupSeen: false, markerSeen: false, excerpt: '' }]
+    : [observe(setupError(`proof test not found: ${testFile}`), marker), observe(setupError('not run'), marker)]
   let base = null
   let sanity = null
-  const failingTwice = head.every((o) => classOf(o) === 'assertion')
-  if (failingTwice) {
-    const mb = mergeBase(ctx.cwd, ctx.arg('--base', 'main'))
-    if (mb && gitOk(ctx.cwd, 'cat-file', '-e', `${mb}:${posix(x.finding.file)}`)) {
-      const r = runAtBase(ctx.cwd, mb, testFile, x.cmd, ctx.timeoutMs)
-      if (r) base = observe(r, marker)
-    }
-    const baseClass = base ? classOf(base) : null
-    if ((baseClass === null || baseClass === 'setup') && x.sanityCmd) sanity = once(x.sanityCmd, ctx.cwd)
+  if (head.every((o) => classOf(o) === 'assertion')) {
+    const baseRef = ctx.arg('--base', 'main')
+    const mb = mergeBase(ctx.cwd, baseRef)
+    if (!mb) base = observe(setupError(`no merge base with ${baseRef}`), marker)
+    else if (gitOk(ctx.cwd, 'cat-file', '-e', `${mb}:${posix(x.finding.file)}`)) base = observe(runAtBase(ctx.cwd, mb, testFile, x.cmd, ctx.timeoutMs, id), marker)
+    const bc = base ? classOf(base) : null
+    if ((bc === null || bc === 'setup' || bc === 'other') && x.sanityCmd) sanity = once(x.sanityCmd, ctx.cwd)
   }
   const proof = decideProof({ head: head.map(classOf), base: base ? classOf(base) : null, sanity: sanity ? classOf(sanity) : null })
   const tag = (o) => (o ? { class: classOf(o), ...o } : null)
@@ -366,16 +458,18 @@ function cmdRun(ctx) {
   const minScore = Number.isInteger(ms) && ms >= 1 && ms <= 5 ? ms : parseProveConfig(loadForgeJson(ctx.cwd)).minScore
   const worth = proof.status === 'proven' ? worthFixing(x.score, minScore) : null
   const rec = {
-    schema: 1, id, finding: x.finding, test: { file: testFile, name: x.test.name, sha256: sha256File(path.join(ctx.cwd, testFile)) },
+    schema: 1, id, branch: currentBranch(ctx.cwd), finding: x.finding,
+    test: { file: testFile, name: x.test.name, sha256: sha256File(path.join(ctx.cwd, testFile)) },
     cmd: x.cmd, sanityCmd: x.sanityCmd || null,
     proof: { ...proof, runs: { head: head.map(tag), base: tag(base), sanity: tag(sanity) } },
-    score: Number.isInteger(x.score) ? x.score : null, scoreReason: String(x.scoreReason || '').slice(0, 300), minScore,
+    score: Number.isInteger(x.score) ? x.score : null, scoreReason: oneLine(x.scoreReason, 300), minScore,
     decision: worth ? worth.decision : null,
   }
+  if (proof.status !== 'proven' || rec.decision === 'set-aside') rec.test.parked = park(ctx, id, testFile)
   writeRecord(ctx, rec)
   // The input is consumed when it lives in the prove dir (where the agent is told to write it).
   if (path.dirname(inPath) === ctx.proveDir) { try { fs.unlinkSync(inPath) } catch { /* already gone */ } }
-  return { id, status: proof.status, reason: proof.reason, control: proof.control, score: rec.score, decision: rec.decision }
+  return { id, status: proof.status, reason: proof.reason, control: proof.control, score: rec.score, decision: rec.decision, parked: rec.test.parked || null }
 }
 
 // Re-run the UNCHANGED proof test once at HEAD. A test edited since the proof is never "fixed".
@@ -385,10 +479,12 @@ function cmdCheckFix(ctx) {
   let rec
   try { rec = readJson(recordPath(ctx, id)) } catch { return { id, status: 'not-proven', commit: null, reason: `no proof record for ${id}` } }
   if (recomputeProof(rec).status !== 'proven') return { id, status: 'not-proven', commit: null, reason: `${id} was not proven` }
-  const git = makeGit(ctx.cwd)
   let status
   let reason
-  if (!rec.test || sha256File(path.join(ctx.cwd, rec.test.file)) !== rec.test.sha256) {
+  if (!isObj(rec.test) || !cmdNamesTest(rec.cmd, rec.test.file)) {
+    status = 'not-fixed'
+    reason = 'the recorded proof command is malformed or does not name the proof test'
+  } else if (sha256File(path.join(ctx.cwd, rec.test.file)) !== rec.test.sha256) {
     status = 'test-changed'
     reason = 'the proof test changed since the proof (or is missing): a fix never edits it'
   } else {
@@ -396,12 +492,12 @@ function cmdCheckFix(ctx) {
     status = cls === 'pass' ? 'fixed' : 'not-fixed'
     reason = cls === 'pass' ? 'the unchanged proof test passes' : `the proof test still does not pass (${cls})`
   }
-  const commit = git('rev-parse', 'HEAD') || null
-  const paths = [rec.finding && rec.finding.file, rec.test && rec.test.file].filter((f) => safeRelPath(f)).map(posix)
-  const uncommitted = paths.length ? !!git('status', '--porcelain', '--', ...paths) : false
+  const commit = makeGit(ctx.cwd)('rev-parse', 'HEAD') || null
+  const dirty = dirtyNow(ctx.cwd, [rec.finding && rec.finding.file, rec.test && rec.test.file])
+  const uncommitted = dirty !== false
   rec.fix = [...(Array.isArray(rec.fix) ? rec.fix : []), { status, commit, uncommitted, at: new Date().toISOString() }]
   writeRecord(ctx, rec)
-  if (status === 'fixed' && uncommitted) reason += '; the fix or the proof test is not committed yet'
+  if (status === 'fixed' && uncommitted) reason += dirty === null ? '; git could not tell whether the fix is committed' : '; the fix or the proof test is not committed yet'
   return { id, status, commit: status === 'fixed' ? commit : null, reason }
 }
 
@@ -410,8 +506,9 @@ function cmdRecord(ctx) {
   const inArg = ctx.arg('--input', null)
   if (!inArg) return { usage: 'record needs --input <file>' }
   const inPath = path.resolve(ctx.cwd, inArg)
+  const branch = currentBranch(ctx.cwd)
   let x
-  try { x = readJson(inPath) } catch (e) { return { ok: false, recorded: 0, reason: `unreadable input (${String(e.message).split(/\r?\n/)[0]})`, line: findingsLine(loadLedger(ctx.dir)) } }
+  try { x = readJson(inPath) } catch (e) { return { ok: false, recorded: 0, reason: `unreadable input (${oneLine(e.message, 120)})`, line: findingsLine(loadLedger(ctx.dir, { branch })) } }
   const list = isObj(x) && Array.isArray(x.findings) ? x.findings : []
   const kept = []
   const ids = new Set()
@@ -420,9 +517,9 @@ function cmdRecord(ctx) {
     if (e && !ids.has(e.id)) { ids.add(e.id); kept.push(e) }
   }
   fs.mkdirSync(ctx.dir, { recursive: true })
-  fs.writeFileSync(path.join(ctx.dir, 'findings.json'), JSON.stringify({ schema: 1, recordedAt: new Date().toISOString(), findings: kept }, null, 2) + '\n')
+  fs.writeFileSync(path.join(ctx.dir, 'findings.json'), JSON.stringify({ schema: 1, branch, recordedAt: new Date().toISOString(), findings: kept }, null, 2) + '\n')
   if (path.dirname(inPath) === ctx.proveDir) { try { fs.unlinkSync(inPath) } catch { /* already gone */ } }
-  return { ok: true, recorded: kept.length, rejected: list.length - kept.length, line: findingsLine(loadLedger(ctx.dir)) }
+  return { ok: true, recorded: kept.length, rejected: list.length - kept.length, line: findingsLine(loadLedger(ctx.dir, { branch })) }
 }
 
 function main(argv) {
@@ -430,21 +527,23 @@ function main(argv) {
   const ctx = cliContext(argv.slice(1))
   let out
   try {
-    if (sub === 'config') out = parseProveConfig(loadForgeJson(ctx.cwd))
+    if (sub === 'config') out = { ...parseProveConfig(loadForgeJson(ctx.cwd)), ...(ctx.flag('--reset') ? { reset: resetLedger(ctx) } : {}) }
     else if (sub === 'run') out = cmdRun(ctx)
     else if (sub === 'check-fix') out = cmdCheckFix(ctx)
     else if (sub === 'record') out = cmdRecord(ctx)
-    else if (sub === 'line') { console.log(findingsLine(loadLedger(ctx.dir))); return 0 }
+    else if (sub === 'line') { console.log(findingsLine(loadLedger(ctx.dir, { branch: currentBranch(ctx.cwd) }))); return 0 }
     else out = { usage: `unknown subcommand "${sub}" (want: config | run | check-fix | record | line)` }
   } catch (e) {
-    out = { status: 'invalid', reason: `forge-prove failed: ${String((e && e.message) || e).split('\n')[0]}` }
+    console.error(`[forge-prove] ${sub || '(no subcommand)'} failed: ${(e && e.stack) || e}`)
+    out = { status: 'invalid', reason: `forge-prove ${sub || ''} failed: ${oneLine((e && e.message) || e, 200)}`, code: (e && e.code) || null }
   }
   if (out && out.usage) { console.error(`[forge-prove] ${out.usage}`); return 2 }
   console.log(JSON.stringify(out))
   return 0
 }
 
-const self = fileURLToPath(import.meta.url)
-const invoked = process.argv[1] ? path.resolve(process.argv[1]) : ''
+// Run as a CLI only when this file is the entry point (other scripts import it). Both sides are
+// resolved through realpath, so a symlinked or junctioned path still counts.
+const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
 const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
-if (invoked && same(invoked, self)) process.exitCode = main(process.argv.slice(2))
+if (process.argv[1] && same(real(process.argv[1]), real(fileURLToPath(import.meta.url)))) process.exitCode = main(process.argv.slice(2))
