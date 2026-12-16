@@ -245,7 +245,7 @@ test('R6: run — a test that fails twice on the head for its marker and passes 
   assert.equal(rec.proof.runs.base.class, 'pass')
   assert.match(rec.test.sha256, /^[0-9a-f]{64}$/)
   assert.ok(!fs.existsSync(inp), 'the input file under .a5c/forge/prove is consumed')
-  assert.ok(!gitIn(dir)('worktree', 'list').includes('forge-prove'), 'the base worktree is removed')
+  assert.equal(gitIn(dir)('worktree', 'list').split(/\r?\n/).length, 1, 'the base worktree is removed')
 })
 
 test('R6: run — a flaky test (fails, then passes) is not reproduced', () => {
