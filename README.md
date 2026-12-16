@@ -197,9 +197,11 @@ not the agent:
 
 The proof test runs with `shell: false`, a timeout and without secret-named environment variables
 (keys, tokens, passwords, certificates); the base run happens in a throwaway git worktree. That is
-not an OS sandbox: the head runs can still read files in the repo. Each run starts with
+not an OS sandbox: the head runs can still read files in the repo. Each run that proves something starts with
 `forge-prove.mjs config --reset`, and the ledger only counts this branch's records that match their
-finding. Anything not proven goes to the vote.
+finding; a later run on the same branch that proves nothing leaves the earlier ledger in place, and
+the Evidence section says when it was recorded. A proof test must be a new, regular, untracked and
+not-ignored file outside `.git`, `node_modules` and the ledger dir, or it is neither run nor moved. Anything not proven goes to the vote.
 
 **Worth fixing.** Each proven finding gets a 1–5 score with a reason. Below `prove.minScore`
 (default 3) it is `set aside (proven, low value)` and listed, not fixed. A missing score never

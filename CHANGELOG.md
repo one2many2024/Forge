@@ -37,7 +37,9 @@
   "control unavailable", never a silent switch to the sanity case; new code in an existing file
   can use the sanity control. A `SyntaxError` / `ImportError` carrying the marker is the proof. The
   proof test must be a new file and its command must name it; a test that will not be fixed is
-  parked under `.a5c/forge/prove/<id>.parked/`. An uncommitted fix is not counted. The gap audit
+  parked under `.a5c/forge/prove/<id>.parked/` as `<file>.parked` (only a regular, untracked,
+  not-ignored file outside `.git`, `node_modules` and the ledger dir is ever run or moved). An
+  uncommitted fix is not counted. The ledger index records its branch, commit and time. The gap audit
   carries the Findings line the script computed; a throwing fix-stage agent counts as a failed fix,
   never an aborted run; a failed prove:config is reported as "⚠️ Prove skipped". CI fetches the full
   history, so the git-show parity tests run there instead of skipping.
