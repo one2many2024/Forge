@@ -18,7 +18,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { loadTasks } from './lib/task.mjs'
 import { assertOutsideRepos } from './lib/workspace.mjs'
-import { planRuns, runAll, runOne, claudeArgs, sessionEnv, findTranscripts, costFromTranscripts } from './lib/runner.mjs'
+import { planRuns, runAll, runOne, claudeArgs, sessionEnv, findTranscripts, costFromTranscripts, sessionOutcome } from './lib/runner.mjs'
 import { protocolHashOf } from './lib/protocol.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -84,12 +84,11 @@ function claudeSession({ dir, task, arm, followUp, resume, maxUsd }) {
       if (!j || !j.session_id) return resolve({ infra: `session did not start or crashed (exit ${code}): ${(err || out).slice(-300)}`, costUsd: 0, ms })
       const files = findTranscripts(configDir, j.session_id)
       const c = costFromTranscripts(files, prices)
-      const budgetCut = /budget/i.test(String(j.subtype || '')) || /max.?budget/i.test(String(j.result || ''))
-      const apiDown = j.is_error && /overloaded|5\d\d|rate.?limit|ECONN|authentication/i.test(String(j.result || ''))
+      const o = sessionOutcome(j, maxUsd)
       resolve({
         sessionId: j.session_id, ms, models: c.models, costUsd: files.length ? c.usd : Number(j.total_cost_usd) || 0,
         reportedUsd: j.total_cost_usd ?? null, costSource: files.length ? 'transcripts × bench/prices.json' : 'claude-reported (no transcript found)',
-        unpriced: c.unpriced, cutByBudget: budgetCut, ...(apiDown ? { infra: `API error: ${String(j.result).slice(0, 200)}` } : {}),
+        unpriced: c.unpriced, cutByBudget: o.cutByBudget, ...(o.infra ? { infra: o.infra } : {}),
       })
     })
   })

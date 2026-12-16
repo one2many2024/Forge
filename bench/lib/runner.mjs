@@ -189,6 +189,18 @@ export function claudeArgs({ arm, prompt, model, effort, maxUsd, pluginDirs = []
   return a
 }
 
+// sessionOutcome(result JSON of `claude -p --output-format json`, the session's cap) -> how it ended.
+// A session is cut by the budget when claude says so (subtype error_max_budget_usd) OR when its own
+// reported cost reached the cap: under `-p`, /forge:ship's Workflow runs in the background and the
+// cap stops it while the main loop still reports subtype "success" (observed in the 2026-12-16 pilot).
+export function sessionOutcome(j, maxUsd, { margin = 0.02 } = {}) {
+  const reported = Number(j && j.total_cost_usd)
+  const byFlag = /budget/i.test(String((j && j.subtype) || '')) || /max.?budget/i.test(String((j && j.result) || ''))
+  const byCost = Number.isFinite(reported) && Number.isFinite(maxUsd) && reported >= maxUsd * (1 - margin)
+  const apiDown = !!(j && j.is_error) && /overloaded|\b5\d\d\b|rate.?limit|ECONN|authentication/i.test(String(j.result || ''))
+  return { cutByBudget: byFlag || byCost, infra: apiDown ? `API error: ${String(j.result).slice(0, 200)}` : null }
+}
+
 export function sessionEnv(arm, source = process.env) {
   const extra = arm === 'baseline' ? {} : { FORGE_BENCH: '1' }
   return cleanEnv(source, extra)

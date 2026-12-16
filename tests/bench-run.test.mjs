@@ -14,6 +14,8 @@
 // - runner.mjs sessionEnv: FORGE_BENCH set for every arm: 1 failed, "R20/R21/R39: both arms get the same model, ...".
 // - workspace.mjs copyReal: `git remote remove origin` removed: 3 failed (the three runOne tests; noRemote() refuses).
 // - runner.mjs costFromTranscripts: per-message dedup removed: 1 failed, "R40: cost = transcript usage × pinned prices, ...".
+// - runner.mjs sessionOutcome: the reported-cost test dropped (`byFlag || byCost` -> `byFlag`): 1 failed, "R44: a session
+//   is cut by the budget when claude says so or when its reported cost reached the cap".
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -22,7 +24,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { planRuns, runAll, runOne, costFromTranscripts, claudeArgs, sessionEnv } from '../bench/lib/runner.mjs'
+import { planRuns, runAll, runOne, costFromTranscripts, claudeArgs, sessionEnv, sessionOutcome } from '../bench/lib/runner.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = fs.readFileSync(path.join(ROOT, 'workflows', 'forge-auto.js'), 'utf8').replace(/\r\n/g, '\n')
@@ -249,4 +251,13 @@ test('R39: /forge:ship reads FORGE_BENCH from the environment only and says forg
   assert.match(SHIP, /never from `?\.a5c\/forge\.json`?/i)
   const qaConfig = fs.readFileSync(path.join(ROOT, 'scripts', 'forge-qa-config.mjs'), 'utf8')
   assert.doesNotMatch(qaConfig, /FORGE_BENCH|\bbench\b/, 'the config reader has no bench switch')
+})
+
+test('R44: a session is cut by the budget when claude says so or when its reported cost reached the cap', () => {
+  assert.equal(sessionOutcome({ subtype: 'error_max_budget_usd', total_cost_usd: 4.6 }, 4).cutByBudget, true)
+  // /forge:ship under -p: the main loop reports success while the cap stopped the background Workflow (2026-12-16 pilot)
+  assert.equal(sessionOutcome({ subtype: 'success', total_cost_usd: 4.02 }, 4).cutByBudget, true)
+  assert.equal(sessionOutcome({ subtype: 'success', total_cost_usd: 0.51 }, 4).cutByBudget, false)
+  assert.match(sessionOutcome({ subtype: 'success', is_error: true, result: 'API Error: 529 overloaded' }, 4).infra, /^API error/)
+  assert.equal(sessionOutcome({ subtype: 'success', total_cost_usd: 1 }, 4).infra, null)
 })
