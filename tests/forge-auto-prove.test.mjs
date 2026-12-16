@@ -42,7 +42,7 @@ const PROVEN = (score = 4) => ({ status: 'proven', reason: 'fails twice on the h
 // review: { '<reviewer>': [findings] } — every other reviewer returns none.
 async function runEngine({ src = SRC, review = {}, proveConfig = ON, prove = () => PROVEN(), fix = () => ({ status: 'fixed', commit: 'c0ffee1', reason: '' }),
   repair = () => ({ status: 'fixed', commit: 'c0ffee2', reason: '' }), breaker = () => ({ ok: true, problems: [], addedTest: null }),
-  skeptic = () => ({ real: true, reason: 'reproduced' }), args = {}, budget = { total: 0, spent: () => 0 } } = {}) {
+  skeptic = () => ({ real: true, reason: 'reproduced' }), args = {}, budget = { total: 0, spent: () => 0 }, record = () => ({ ok: true, line: 'Findings: recorded' }) } = {}) {
   const calls = []
   const logs = []
   const phases = []
@@ -59,7 +59,7 @@ async function runEngine({ src = SRC, review = {}, proveConfig = ON, prove = () 
     if (/^resolve:proven:F\d+$/.test(l)) return fix(l.slice('resolve:proven:'.length), prompt)
     if (/^resolve:repair:F\d+$/.test(l)) return repair(l.slice('resolve:repair:'.length), prompt)
     if (/^fix-breaker:F\d+$/.test(l)) return breaker(l.slice('fix-breaker:'.length), prompt)
-    if (l === 'prove:record') return { ok: true, line: 'Findings: recorded' }
+    if (l === 'prove:record') return record(prompt)
     if (l.startsWith('verify:')) return skeptic(l, prompt)
     if (l.startsWith('gate:fast')) return { green: true, summary: 'PASS', branch: 'feat/x' }
     if (l === 'evidence') return { branch: 'feat/x', counts: { pass: 1, fail: 0, open: 0, skipped: 0 }, ciRan: true }
@@ -134,7 +134,12 @@ test('R74: a prove:config result that is not an object with enabled === true lea
     ['throws', () => { throw new Error('agent crashed') }]]) {
     const b = await runEngine({ review: MIXED, proveConfig: cfg })
     assert.deepEqual(b.phases, PHASES_080, name)
-    assert.deepEqual(strip(b), exact(a), name)
+    // A failed config agent is a skip, and a skip is reported: the gap audit may carry one extra
+    // "⚠️ Prove skipped" line (pinned in the review test below); every other call equals 0.8.0.
+    const noGap = (calls) => calls.filter((c) => c.label !== 'gap-audit')
+    assert.deepEqual(noGap(strip(b)), noGap(exact(a)), name)
+    const gapA = a.prompt('gap-audit'), gapB = b.prompt('gap-audit')
+    assert.ok(gapB === gapA || (gapB.startsWith(gapA) && /^\n⚠️ Prove skipped: prove:config[^\n]*$/.test(gapB.slice(gapA.length))), `${name}: gap-audit is 0.8.0's, plus at most the skip line`)
     assert.ok(b.logs.some((l) => /^Prove off — /.test(l)), `${name}: logged`)
   }
 })
@@ -276,4 +281,57 @@ test('R14: splitForProof in forge-auto.js and selectForProof in forge-prove.mjs 
     const max = rnd(10)
     assert.deepEqual(splitForProof(list, max), P.selectForProof(list, max), `case ${k}`)
   }
+})
+
+// ── review-battery findings ──────────────────────────────────────────────────
+test('review: a fixer, fix-breaker or repair agent that throws never aborts the run; the finding is proven, fix failed', async () => {
+  const boom = () => { throw new Error('agent crashed') }
+  const r = await runEngine({ review: { 'code-reviewer': [F('HIGH', 1)] }, fix: boom, repair: boom })
+  assert.deepEqual(r.result.findings.fixFailed, ['F1'])
+  assert.ok(r.labels.includes('gate:fast-0') && r.labels.includes('gap-audit'))
+  const b = await runEngine({ review: { 'code-reviewer': [F('HIGH', 1)] }, breaker: boom })
+  assert.deepEqual(b.result.findings.breakerMissing, ['F1'])
+  assert.match(b.prompt('gap-audit'), /fix-breaker did not run[^\n]*F1/)
+})
+
+test('review: the gap audit and the result carry the script\'s Findings line from prove:record, not the agents\' own counts', async () => {
+  const line = 'Findings: 7 raised · 1 proven · 1 fixed · 0 set aside · 0 voted (0 refuted)'
+  const r = await runEngine({ review: MIXED, record: () => ({ ok: true, line }) })
+  assert.equal(r.result.findings.line, line)
+  assert.ok(r.prompt('gap-audit').includes(line))
+  const failed = await runEngine({ review: MIXED, record: () => null })
+  assert.match(failed.result.findings.line, /^Findings: not recorded/)
+  assert.match(failed.prompt('gap-audit'), /Findings: not recorded/)
+})
+
+test('review: proven findings left unfixed by an abort are listed as proven, fix failed', async () => {
+  let proved = false
+  const r = await runEngine({ review: { 'code-reviewer': [F('HIGH', 1)] }, prove: () => { proved = true; return PROVEN() }, budget: { total: 0, spent: () => (proved ? 1e9 : 0) } })
+  assert.equal(r.result.aborted, true)
+  assert.deepEqual(r.result.findings.fixFailed, ['F1'])
+})
+
+test('review: a failed prove agent is listed in the result and the gap audit', async () => {
+  const r = await runEngine({ review: { 'code-reviewer': [F('HIGH', 1), F('HIGH', 2)] }, prove: (id) => (id === 'F2' ? null : PROVEN()) })
+  assert.deepEqual(r.result.findings.proveFailed, ['F2'])
+  assert.match(r.prompt('gap-audit'), /prove agent failed[^\n]*F2/)
+})
+
+test('review: a failed prove:config is surfaced in the gap audit as "⚠️ Prove skipped", never silent', async () => {
+  for (const cfg of ['ok', null, { failed: 'boom' }, () => { throw new Error('crash') }]) {
+    const r = await runEngine({ review: MIXED, proveConfig: cfg })
+    assert.match(r.prompt('gap-audit'), /⚠️ Prove skipped: prove:config/)
+  }
+  const off = await runEngine({ review: MIXED, proveConfig: { ...ON, enabled: false } })
+  assert.doesNotMatch(off.prompt('gap-audit'), /Prove skipped/, 'an owner\'s prove.enabled false is not a skip to report')
+})
+
+test('review: the prove prompt asks for a NEW file named for the id, keeps the marker out of the test name, and uses node, npm or npx; the config agent resets the ledger', async () => {
+  const r = await runEngine({ review: { 'code-reviewer': [F('HIGH', 1)] } })
+  const p = r.prompt('prove:F1')
+  assert.match(p, /NEW file whose name contains F1/)
+  assert.match(p, /not in the test name/)
+  assert.match(p, /node, npm or npx/)
+  assert.match(p, /new on this branch \(a new file, function or method\)/)
+  assert.match(r.prompt('prove:config'), /forge-prove\.mjs config --reset/)
 })
