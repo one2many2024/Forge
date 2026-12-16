@@ -5,6 +5,15 @@
 // waits for WS-II3b.
 //
 // Requirement ids: R55, R56, R57, R59–R65, R67, R78 (see .a5c/forge/requirements.json).
+//
+// @mutation-verified (2026-12-16, Windows; each mutation applied alone, this file run, restored)
+// - the README prerequisite block moved below "## The commands": "R64: …" failed.
+// - plugin.json lost "(requires the babysitter plugin)": "R65: …" failed.
+// - one docs/COMPARISON.md row lost its @2495147: "R67: …" failed.
+// - docs/DIRECTORY-SUBMISSION.md lost claude.ai/directory/manage: "R59–R63: …" failed.
+// - commands/help.md lost its babysitter check: "R57: …" failed.
+// - the How Forge differs table lost its Gap audit row: "R56: …" failed.
+// Restored after each; the file passes again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
