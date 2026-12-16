@@ -419,9 +419,10 @@ function resetLedger(ctx) {
 // as a proof or moved by park(). null when it is fine.
 function testPathProblem(ctx, file) {
   const abs = path.join(ctx.cwd, file)
-  const rel = posix(path.relative(ctx.cwd, abs))
-  const ledger = posix(path.relative(ctx.cwd, ctx.dir))
-  if (rel.split('/').some((seg) => seg === '.git' || seg === 'node_modules') || rel === ledger || rel.startsWith(`${ledger}/`)) {
+  const fold = (x) => (process.platform === 'win32' || process.platform === 'darwin' ? x.toLowerCase() : x)
+  const rel = fold(posix(path.relative(ctx.cwd, abs)))
+  const ledger = fold(posix(path.relative(ctx.cwd, ctx.dir)))
+  if (rel.split('/').some((seg) => seg === '.git' || seg === 'node_modules') || (ledger && (rel === ledger || rel.startsWith(`${ledger}/`)))) {
     return 'bad input: the proof test must not live in .git, node_modules or the ledger dir'
   }
   let st = null
@@ -430,7 +431,8 @@ function testPathProblem(ctx, file) {
   try {
     const real = fs.realpathSync(path.dirname(abs))
     const root = fs.realpathSync(ctx.cwd)
-    if (real !== root && !real.startsWith(root + path.sep)) return 'bad input: the proof test resolves outside the repo'
+    const inside = path.relative(root, real)
+    if (inside.startsWith('..') || path.isAbsolute(inside)) return 'bad input: the proof test resolves outside the repo'
   } catch { return 'bad input: the proof test\'s folder cannot be resolved' }
   if (gitOk(ctx.cwd, 'check-ignore', '-q', '--', rel)) return 'bad input: the proof test is gitignored'
   if (gitOk(ctx.cwd, 'ls-files', '--error-unmatch', '--', rel)) return 'bad input: the proof test must be a new file git does not know yet (it is tracked or staged)'
@@ -577,7 +579,11 @@ function main(argv) {
   const ctx = cliContext(argv.slice(1))
   let out
   try {
-    if (sub === 'config') out = { ...parseProveConfig(loadForgeJson(ctx.cwd)), ...(ctx.flag('--reset') ? resetLedger(ctx) : {}) }
+    if (sub === 'config') {
+      const cfg = parseProveConfig(loadForgeJson(ctx.cwd))
+      const rs = ctx.flag('--reset') ? resetLedger(ctx) : null
+      out = { ...cfg, ...(rs || {}), warnings: [...cfg.warnings, ...(rs && rs.resetError ? [`reset refused: ${rs.resetError}`] : [])] }
+    }
     else if (sub === 'run') out = cmdRun(ctx)
     else if (sub === 'check-fix') out = cmdCheckFix(ctx)
     else if (sub === 'record') out = cmdRecord(ctx)
