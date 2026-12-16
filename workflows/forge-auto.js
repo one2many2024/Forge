@@ -766,7 +766,7 @@ async function recordFindings(onBranch) {
   PV.recordLine = r && r.ok === true && typeof r.line === 'string' ? r.line.slice(0, 600) : null
   if (!PV.recordLine) log('prove:record did not record the findings ledger — the Evidence section and the run summary will say so')
 }
-const gapFindings = (r = findingsResult()) => r.enabled ? `\n${r.line} (computed by forge-prove.mjs). List each proven finding as ✅ fixed, ⛔ proven, fix failed (${r.fixFailed.join(', ') || 'none'}; open items) or ⚠️ set aside (proven, low value) (${PV.setAside.join(', ') || 'none'}).` +
+const gapFindings = (r = findingsResult()) => r.enabled ? `\n${r.line} (as forge-prove.mjs record printed it). List each proven finding as ✅ fixed, ⛔ proven, fix failed (${r.fixFailed.join(', ') || 'none'}; open items) or ⚠️ set aside (proven, low value) (${PV.setAside.join(', ') || 'none'}).` +
   (r.proveFailed.length ? ` ⚠️ prove agent failed, voted instead: ${r.proveFailed.join(', ')}.` : '') + (r.breakerMissing.length ? ` ⚠️ fix-breaker did not run: ${r.breakerMissing.join(', ')}.` : '') : PV.cfg && /^prove:config/.test(PV.cfg.why) ? `\n⚠️ Prove skipped: ${PV.cfg.why}` : ''
 function findingsResult() {
   if (!(PV.cfg && PV.cfg.enabled)) return { enabled: false, reason: proveArgs.enabled === false ? 'args.prove.enabled is false' : PV.cfg ? PV.cfg.why : 'no finding could be proved' }
