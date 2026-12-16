@@ -32,9 +32,10 @@ const codexMode = CODEX_MODES.includes(String(_args.codex || '').trim().toLowerC
   : 'auto'
 // args.prove may override prove.max / minScore; args.prove.enabled === false (ship's --no-prove) skips Prove and its config agent.
 const proveArgs = _args.prove && typeof _args.prove === 'object' && !Array.isArray(_args.prove) ? _args.prove : {}
+// Bench mode: only a literal args.bench === true (/forge:ship: FORGE_BENCH=1, never .a5c/forge.json). Commit, then stop.
+const benchMode = _args.bench === true
 // --- guarded agent wrapper: enforces MAX_AGENTS + MAX_BUDGET before spawning --
-let agentCount = 0
-let aborted = false
+let agentCount = 0, aborted = false
 // True when the ceiling is reached: sets `aborted` and logs once. Checked before every spawn, the fallback retry included.
 function ceilingHit() {
   if (aborted) return true
@@ -65,8 +66,7 @@ async function A(prompt, opts) {
       log(`${opts.agentType} call failed (${reason}) — retrying once with the default subagent`)
     }
     if (ceilingHit()) return null
-    const rest = { ...opts }
-    delete rest.agentType
+    const { agentType: _unused, ...rest } = opts
     agentCount += 1
     return agent(prompt, rest)
   }
@@ -116,8 +116,7 @@ const FREEZE_SCHEMA = obj({ frozen: BOOL, source: STR, ids: { type: 'array', ite
 const EVIDENCE_SCHEMA = obj({
   // The branch the script MEASURED (`branch` in evidence.result.json). A mismatch forces every row open.
   branch: STR,
-  counts: obj({ pass: INT, fail: INT, open: INT, skipped: INT }),
-  ciRan: BOOL,
+  counts: obj({ pass: INT, fail: INT, open: INT, skipped: INT }), ciRan: BOOL,
 })
 // <evidence-guard> — a pure function; tests extract and run it. A result that measured another branch, or came back malformed, proves nothing: every row is reported open.
 function guardEvidence(ev, branch) {
@@ -426,7 +425,7 @@ async function run() {
   // -- Evidence: the script re-runs every proof and grades; pinned to the branch like the gate.
   phase('Evidence')
   const evidencePrompt =
-    `${onBranch}Run ${EVIDENCE_RUNNER} \`--base ${baseBranch}${branch ? ` --branch ${branch}` : ''}\` ` +
+    `${onBranch}Run ${EVIDENCE_RUNNER} \`--base ${baseBranch}${branch ? ` --branch ${branch}` : ''}${benchMode ? ' --no-ci' : ''}\` ` +
     `(forwarder only — it always exits 0). Then read .a5c/forge/evidence.result.json and return its \`branch\`, its \`counts\` VERBATIM and \`ci.ran\` as ciRan. Do not edit evidence.json, ` +
     `requirements.json or any test to change a result.`
   // runEvidence(label) → the guarded evidence, or null when the agent returned nothing.
@@ -451,9 +450,10 @@ async function run() {
   }
   const qaCfg = parseQaConfig(qaCfgRaw)
   qaCfg.warnings.forEach((w) => log(`qa config warning: ${w}`))
-  const qaEnabled = qaCfg.enabled
-  log(qaEnabled ? 'Preview QA on — the PR opens as a draft and QA runs after the push' : `Preview QA off — ${qaCfg.why}`)
-  const ship = await A(
+  const qaEnabled = qaCfg.enabled && !benchMode
+  log(qaEnabled ? 'Preview QA on — the PR opens as a draft and QA runs after the push' : `Preview QA off — ${benchMode ? 'bench mode' : qaCfg.why}`)
+  const ship = await A(benchMode ? `${onBranch}BENCH MODE: commit per logical step on the named branch and stop there. Do not push, do not open a PR ` +
+    'and do not post comments. Return the text "bench: no PR".' :
     `${onBranch}Commit per logical step and push the named branch (only that branch) off ${baseBranch}. Open a PR marked "do NOT merge to main without review". ` +
     (gateGreen
       ? (qaEnabled ? `Gate GREEN — open the PR as a DRAFT.` : `Gate GREEN — open a normal PR.`)
@@ -784,7 +784,7 @@ function finish(prUrl, gate, confirmed, rounds, gapAudit, codexLens, evidence, q
     confirmedFindings: confirmed ? confirmed.length : 0,
     reviewRounds: rounds || 0,
     agentsSpawned: agentCount,
-    tokensSpent: budget.spent(),
+    tokensSpent: budget.spent(), bench: benchMode,
     aborted,
     cappedReason: aborted ? (agentCount >= MAX_AGENTS ? `MAX_AGENTS (${MAX_AGENTS})` : `MAX_BUDGET (${MAX_BUDGET})`) : null,
     gapAudit: gapAudit || null,

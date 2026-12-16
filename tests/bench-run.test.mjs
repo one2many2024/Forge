@@ -1,5 +1,19 @@
 // WS-II2 (0.10.0) — bench/run.mjs core (bench/lib/runner.mjs) and bench mode in /forge:ship.
 // No network and no model calls: the session is injected, the source repo is a temp git repo.
+//
+// @mutation-verified (2026-12-16, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - forge-auto.js: `benchMode = _args.bench === true` -> `!!_args.bench`: 1 failed, "R39: bench mode cannot be set
+//   from .a5c/forge.json — a bench key in the config changes nothing" (the string "true" turned it on).
+// - forge-auto.js: `qaEnabled = qaCfg.enabled && !benchMode` -> `qaCfg.enabled`: 1 failed, "R39: args.bench true — the
+//   ship step commits locally only: no push, no PR, no Preview QA, no CI wait". Removing the ` --no-ci` suffix: same test.
+// - runner.mjs runAll: `done = !res.infra || attempt === 2` -> `!res.infra`: 1 failed, "R52/R33: an infrastructure
+//   failure is re-run exactly once and both attempts are logged" (the run was then reported partial). Before the
+//   `partial === false` assertion was added this mutation survived; the assertion was added for it.
+// - runner.mjs gradeWithRollback: the rollback disabled: 1 failed, "R38/R27: follow-up sessions get only visible signals;
+//   hidden tests are gone again before each one".
+// - runner.mjs sessionEnv: FORGE_BENCH set for every arm: 1 failed, "R20/R21/R39: both arms get the same model, ...".
+// - workspace.mjs copyReal: `git remote remove origin` removed: 3 failed (the three runOne tests; noRemote() refuses).
+// - runner.mjs costFromTranscripts: per-message dedup removed: 1 failed, "R40: cost = transcript usage × pinned prices, ...".
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -35,7 +49,7 @@ before(() => {
   task = {
     id: 'tiny-1', kind: 'real', type: 'bugfix', size: 'S', filesChanged: 1, postCutoff: false,
     source: { repo: 'o/tiny', license: 'MIT', pr: 1, parentSha, mergeSha, mergedAt: '2026-01-01' },
-    install: 'node -e 0 --ignore-scripts', testCmd: 'node {file}', checks: [{ name: 'build', cmd: 'node -e 0' }],
+    install: 'node -e 0 -- --ignore-scripts', testCmd: 'node {file}', checks: [{ name: 'build', cmd: 'node -e 0' }],
     hiddenTests: [{ path: 'test/add.test.js', sha256: sha(Buffer.from(hidden)) }], preTests: ['test/old.test.js'],
     statement: 'add() subtracts; it should add.', validation: { ok: true },
   }
@@ -120,6 +134,7 @@ test('R52/R33: an infrastructure failure is re-run exactly once and both attempt
   assert.equal(calls, 2)
   assert.equal(out.results.length, 2)
   assert.deepEqual(out.results.map((r) => [r.attempt, r.excluded]), [[1, true], [2, true]])
+  assert.equal(out.partial, false, 'an excluded run is logged, not a budget stop')
   let c2 = 0
   const ok = await runAll({ plan, budgetUsd: 50, execRun: async (p) => (++c2 === 1 ? { task: p.task.id, arm: p.arm, infra: 'install failed', costUsdTotal: 0 } : { task: p.task.id, arm: p.arm, success: true, costUsdTotal: 1 }) })
   assert.equal(c2, 2)

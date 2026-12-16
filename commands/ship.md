@@ -44,7 +44,11 @@ If the task portion is empty, ask the user for the task prompt and stop.
   to `args` (args.prove may also carry `max` / `minScore`); otherwise the Workflow reads `prove.*`
   from `.a5c/forge.json` itself through its `prove:config` agent.
   The Workflow cannot read environment variables, so read `FORGE_CODEX` in the main loop and pass
-  it in (`auto` if unset). Parse a trailing `+<budget>`
+  it in (`auto` if unset). **Bench mode:** only when the environment variable `FORGE_BENCH` is
+  exactly `1`, add `bench: true` to `args` (as `args.bench`). The benchmark runner (`bench/run.mjs`)
+  sets it; it is read from the environment only, never from `.a5c/forge.json`, and no other value
+  turns it on. In bench mode the Workflow commits locally and stops: no push, no PR, no Preview QA,
+  no CI wait. Parse a trailing `+<budget>`
   (e.g. `+800k`) off the arguments and surface it to the user as the turn's token target; the
   Workflow reads it via its `budget` global. If no `+budget` is given, ship runs at **baseline
   depth** (see the engine's defaults) — it still completes the full arc.
