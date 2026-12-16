@@ -1,0 +1,3 @@
+# Frozen hidden tests: their sha256 is recorded in bench/tasks/fx-auth-route/task.json. Keep the bytes
+# (LF) identical on every checkout.
+* -text

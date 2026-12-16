@@ -1,0 +1,53 @@
+{
+  "id": "cookie-244",
+  "kind": "real",
+  "type": "feature",
+  "filesChanged": 3,
+  "size": "M",
+  "postCutoff": false,
+  "source": {
+    "repo": "jshttp/cookie",
+    "license": "MIT",
+    "url": "https://github.com/jshttp/cookie",
+    "pr": 244,
+    "issue": 200,
+    "parentSha": "00b032721c4dc9aeb7d3814ce790eadb4ebde59b",
+    "mergeSha": "6fea50679a97f65b5d6e3d291b2dad5816fcfddc",
+    "mergedAt": "2025-09-26"
+  },
+  "install": "npm ci --ignore-scripts --no-audit --no-fund",
+  "testCmd": "npx vitest run {file}",
+  "checks": [
+    {
+      "name": "build",
+      "cmd": "npm run build"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "src/parse-cookie.spec.ts",
+      "sha256": "22fe30ad4527f152cbae07ac56a9b6c0c39467664d9fae8e32169ff99f9f30e8"
+    },
+    {
+      "path": "src/parse-set-cookie.spec.ts",
+      "sha256": "9cacf0e3b08bbbd49f7f9ed4507f4bb6a8b7d33bf3bf6948ead744b72d492b13"
+    },
+    {
+      "path": "src/stringify-cookie.spec.ts",
+      "sha256": "31c0c07cd5d14373ebf5bc24520f58f4e36b057129b33a7a3ca055313453cebc"
+    },
+    {
+      "path": "src/stringify-set-cookie.spec.ts",
+      "sha256": "a21fe956fa594a0332dc204ab86d1197185cb490a0b17a8bd09be17918388e70"
+    }
+  ],
+  "preTests": [],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

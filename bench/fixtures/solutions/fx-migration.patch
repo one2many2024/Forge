@@ -1,0 +1,87 @@
+diff --git a/lib/notes.ts b/lib/notes.ts
+index a1b2a9d..f558b6d 100644
+--- a/lib/notes.ts
++++ b/lib/notes.ts
+@@ -1,7 +1,7 @@
+ import type { Queryable } from './db.ts'
+ import type { Note } from './types.ts'
+ 
+-const COLUMNS = 'id, project_id, author_id, body, created_at, updated_at, archived_at'
++const COLUMNS = 'id, project_id, author_id, title, body, created_at, updated_at, archived_at'
+ 
+ /** Notes of one project that are not archived, newest first. RLS decides visibility. */
+ export async function listNotes(q: Queryable, projectId: string, { limit = 100 } = {}): Promise<Note[]> {
+@@ -15,13 +15,14 @@ export async function listNotes(q: Queryable, projectId: string, { limit = 100 }
+   return rows
+ }
+ 
++/** Creates a note. Without a title (or with a blank one) the database derives it from the body. */
+ export async function createNote(
+   q: Queryable,
+-  input: { projectId: string; authorId: string; body: string },
++  input: { projectId: string; authorId: string; body: string; title?: string | null },
+ ): Promise<Note> {
+   const { rows } = await q.query<Note>(
+-    `insert into public.notes (project_id, author_id, body) values ($1, $2, $3) returning ${COLUMNS}`,
+-    [input.projectId, input.authorId, input.body],
++    `insert into public.notes (project_id, author_id, title, body) values ($1, $2, $3, $4) returning ${COLUMNS}`,
++    [input.projectId, input.authorId, input.title ?? null, input.body],
+   )
+   return rows[0]!
+ }
+diff --git a/lib/types.ts b/lib/types.ts
+index 690dfff..994b1bf 100644
+--- a/lib/types.ts
++++ b/lib/types.ts
+@@ -10,6 +10,7 @@ export interface Note {
+   id: string
+   project_id: string
+   author_id: string
++  title: string
+   body: string
+   created_at: Date
+   updated_at: Date
+diff --git a/supabase/migrations/0005_note_titles.sql b/supabase/migrations/0005_note_titles.sql
+new file mode 100644
+index 0000000..09ee8b4
+--- /dev/null
++++ b/supabase/migrations/0005_note_titles.sql
+@@ -0,0 +1,38 @@
++-- Every note has a title of at most 80 characters. A note saved without one (by any writer)
++-- gets one derived from its body: the first line that still has text once surrounding
++-- whitespace and leading '#' heading marks are removed, cut to 80 characters; 'Untitled' when
++-- there is none. Existing notes are backfilled with the same rule.
++create or replace function public.note_title_from_body(p_body text) returns text
++language sql immutable
++as $$
++  select coalesce(
++    (select left(t.line, 80)
++       from (select btrim(regexp_replace(btrim(s.l, E' \t\r'), '^#+', ''), E' \t\r') as line, s.ord
++               from regexp_split_to_table(coalesce(p_body, ''), E'\n') with ordinality as s(l, ord)) t
++      where t.line <> ''
++      order by t.ord
++      limit 1),
++    'Untitled')
++$$;
++
++create or replace function public.notes_set_title() returns trigger
++language plpgsql
++as $$
++begin
++  new.title := coalesce(nullif(left(btrim(coalesce(new.title, ''), E' \t\r\n'), 80), ''),
++                        public.note_title_from_body(new.body));
++  return new;
++end
++$$;
++
++alter table public.notes add column title text;
++
++update public.notes set title = public.note_title_from_body(body);
++
++alter table public.notes alter column title set not null;
++alter table public.notes
++  add constraint notes_title_length check (char_length(title) between 1 and 80);
++
++create trigger notes_set_title
++  before insert or update of title on public.notes
++  for each row execute function public.notes_set_title();

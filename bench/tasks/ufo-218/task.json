@@ -1,0 +1,57 @@
+{
+  "id": "ufo-218",
+  "kind": "real",
+  "type": "refactor",
+  "filesChanged": 1,
+  "size": "S",
+  "postCutoff": false,
+  "source": {
+    "repo": "unjs/ufo",
+    "license": "MIT",
+    "url": "https://github.com/unjs/ufo",
+    "pr": 218,
+    "issue": 37,
+    "parentSha": "66c24d25a05ec1e5e2633d85e4f2fcc378d6f85f",
+    "mergeSha": "f7d47110af9a028abcab45c6a6378a38713cb8ca",
+    "mergedAt": "2024-03-11"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps --before=2024-03-12",
+  "testCmd": "npx vitest run {file}",
+  "checks": [
+    {
+      "name": "typecheck",
+      "cmd": "npx tsc --noEmit"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "test/base.test.ts",
+      "sha256": "9b3432a17b9cd0b1970a392276683cba998dd03f834c3f9e99975e86d3663e25"
+    },
+    {
+      "path": "test/join.test.ts",
+      "sha256": "276981bf41ccecb8117d73eb4746471b0a7f366d733dfd0d61aa805216cda4c1"
+    }
+  ],
+  "preTests": [
+    "test/double-slash.test.ts",
+    "test/encoding.test.ts",
+    "test/is-same.test.ts",
+    "test/normalize.test.ts",
+    "test/parse.test.ts",
+    "test/punycode.test.ts",
+    "test/query.test.ts",
+    "test/resolve.test.ts",
+    "test/trailing-slash.test.ts",
+    "test/url.test.ts",
+    "test/utilities.test.ts"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

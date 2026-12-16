@@ -1,0 +1,45 @@
+{
+  "id": "hono-5652",
+  "kind": "real",
+  "type": "bugfix",
+  "filesChanged": 1,
+  "size": "S",
+  "postCutoff": true,
+  "source": {
+    "repo": "honojs/hono",
+    "license": "MIT",
+    "url": "https://github.com/honojs/hono",
+    "pr": 5652,
+    "issue": 5630,
+    "parentSha": "95431d13f868cfd40ad49475d8c1999ca132ff84",
+    "mergeSha": "fd7a3305afcc26cc180c4e0417e1bcf4df3125b0",
+    "mergedAt": "2026-11-18"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps --before=2026-11-19 && npm install --no-save --ignore-scripts --no-audit --no-fund --legacy-peer-deps --before=2026-11-19 vite@8.3.0",
+  "testCmd": "npx vitest run --project=main --coverage.enabled=false {file}",
+  "checks": [
+    {
+      "name": "typecheck",
+      "cmd": "npx tsc -p tsconfig.spec.json"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "src/utils/cookie.test.ts",
+      "sha256": "5d2e6fbdf24cb8fc1b3b0db2750af2320942d146696d5f2a74bc1891a752d27b"
+    }
+  ],
+  "preTests": [
+    "src/helper/cookie/index.test.ts",
+    "src/middleware/csrf/index.test.ts",
+    "src/request.test.ts"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

@@ -1,0 +1,223 @@
+diff --git a/app/api/projects/handlers.ts b/app/api/projects/handlers.ts
+index 74814a4..b7d3794 100644
+--- a/app/api/projects/handlers.ts
++++ b/app/api/projects/handlers.ts
+@@ -1,13 +1,10 @@
+-import { z } from 'zod'
+ import { asUser } from '../../../lib/db.ts'
+ import type { Deps } from '../../../lib/deps.ts'
+-import { badRequest, json, readJson, unauthorized } from '../../../lib/http.ts'
+-import { createProject, listProjects } from '../../../lib/projects.ts'
++import { json, readJson, unauthorized } from '../../../lib/http.ts'
++import { createProject, listProjects, ownerHasProjectNamed } from '../../../lib/projects.ts'
++import { DUPLICATE_NAME, validateProjectInput, type ProjectFieldErrors } from '../../../lib/validation/project.ts'
+ 
+-const CreateProject = z.object({
+-  name: z.string().min(1),
+-  description: z.string().nullish(),
+-})
++const invalid = (fieldErrors: ProjectFieldErrors) => json({ error: 'bad_request', fieldErrors }, 400)
+ 
+ export function makeProjectsHandlers(deps: Deps) {
+   return {
+@@ -21,11 +18,14 @@ export function makeProjectsHandlers(deps: Deps) {
+     async POST(req: Request): Promise<Response> {
+       const session = await deps.getSession(req)
+       if (!session) return unauthorized()
+-      const parsed = CreateProject.safeParse(await readJson(req))
+-      if (!parsed.success) return badRequest(parsed.error.issues)
+-      const project = await asUser(deps.db, session.userId, (q) =>
+-        createProject(q, { ownerId: session.userId, ...parsed.data }),
++      const parsed = validateProjectInput(await readJson(req))
++      if (!parsed.ok) return invalid(parsed.fieldErrors)
++      const project = await asUser(deps.db, session.userId, async (q) =>
++        (await ownerHasProjectNamed(q, session.userId, parsed.data.name))
++          ? null
++          : createProject(q, { ownerId: session.userId, ...parsed.data }),
+       )
++      if (!project) return invalid({ name: [DUPLICATE_NAME] })
+       return json({ project }, 201)
+     },
+   }
+diff --git a/app/projects/new/actions.ts b/app/projects/new/actions.ts
+index e77fe3a..13f0ad0 100644
+--- a/app/projects/new/actions.ts
++++ b/app/projects/new/actions.ts
+@@ -1,18 +1,11 @@
+ 'use server'
+ 
+ import { redirect } from 'next/navigation'
+-import { asUser } from '../../../lib/db.ts'
+-import { createProject } from '../../../lib/projects.ts'
+ import { runtimeDeps } from '../../../lib/runtime.ts'
++import { submitProjectForm, type ProjectFormState } from './submit.ts'
+ 
+-export async function createProjectAction(formData: FormData): Promise<void> {
+-  const deps = runtimeDeps()
+-  const session = await deps.getSession()
+-  if (!session) redirect('/')
+-  const name = String(formData.get('name') ?? '')
+-  const description = String(formData.get('description') ?? '')
+-  const project = await asUser(deps.db, session.userId, (q) =>
+-    createProject(q, { ownerId: session.userId, name, description: description || null }),
+-  )
+-  redirect(`/projects/${project.id}`)
++export async function createProjectAction(_prev: ProjectFormState, formData: FormData): Promise<ProjectFormState> {
++  const state = await submitProjectForm(runtimeDeps(), formData)
++  if (state.status === 'ok') redirect(`/projects/${state.projectId}`)
++  return state
+ }
+diff --git a/app/projects/new/page.tsx b/app/projects/new/page.tsx
+index f1c046c..592affd 100644
+--- a/app/projects/new/page.tsx
++++ b/app/projects/new/page.tsx
+@@ -1,19 +1,44 @@
++'use client'
++
++import { useActionState } from 'react'
+ import { createProjectAction } from './actions.ts'
++import type { ProjectFormState } from './submit.ts'
++
++const initial: ProjectFormState = { status: 'idle' }
+ 
+ export default function NewProjectPage() {
++  const [state, action, pending] = useActionState(createProjectAction, initial)
++  const failed = state.status === 'error' ? state : null
++  const nameErrors = failed?.fieldErrors.name
++  const descriptionErrors = failed?.fieldErrors.description
+   return (
+     <>
+       <h1>New project</h1>
+-      <form action={createProjectAction}>
++      {failed?.formError ? <p role="alert">{failed.formError}</p> : null}
++      <form action={action} noValidate>
+         <label>
+           Name
+-          <input name="name" />
++          <input
++            name="name"
++            defaultValue={failed?.values.name}
++            aria-invalid={nameErrors ? true : undefined}
++            aria-describedby={nameErrors ? 'name-error' : undefined}
++          />
+         </label>
++        {nameErrors ? <p id="name-error">{nameErrors.join(' ')}</p> : null}
+         <label>
+           Description
+-          <textarea name="description" />
++          <textarea
++            name="description"
++            defaultValue={failed?.values.description}
++            aria-invalid={descriptionErrors ? true : undefined}
++            aria-describedby={descriptionErrors ? 'description-error' : undefined}
++          />
+         </label>
+-        <button type="submit">Create</button>
++        {descriptionErrors ? <p id="description-error">{descriptionErrors.join(' ')}</p> : null}
++        <button type="submit" disabled={pending}>
++          {pending ? 'Creating…' : 'Create'}
++        </button>
+       </form>
+     </>
+   )
+diff --git a/app/projects/new/submit.ts b/app/projects/new/submit.ts
+new file mode 100644
+index 0000000..6ecb619
+--- /dev/null
++++ b/app/projects/new/submit.ts
+@@ -0,0 +1,37 @@
++import { asUser } from '../../../lib/db.ts'
++import type { Deps } from '../../../lib/deps.ts'
++import { createProject, ownerHasProjectNamed } from '../../../lib/projects.ts'
++import { DUPLICATE_NAME, validateProjectInput, type ProjectFieldErrors } from '../../../lib/validation/project.ts'
++
++export interface ProjectFormValues {
++  name: string
++  description: string
++}
++
++export type ProjectFormState =
++  | { status: 'idle' }
++  | { status: 'ok'; projectId: string }
++  | { status: 'error'; formError?: string; fieldErrors: ProjectFieldErrors; values: ProjectFormValues }
++
++const text = (formData: FormData, key: string) => {
++  const v = formData.get(key)
++  return typeof v === 'string' ? v : ''
++}
++
++/** Validates and saves the new-project form. Never throws for bad input; returns field errors. */
++export async function submitProjectForm(deps: Deps, formData: FormData): Promise<ProjectFormState> {
++  const values = { name: text(formData, 'name'), description: text(formData, 'description') }
++  const session = await deps.getSession()
++  if (!session) {
++    return { status: 'error', formError: 'You must be signed in to create a project.', fieldErrors: {}, values }
++  }
++  const parsed = validateProjectInput(values)
++  if (!parsed.ok) return { status: 'error', fieldErrors: parsed.fieldErrors, values }
++  const project = await asUser(deps.db, session.userId, async (q) =>
++    (await ownerHasProjectNamed(q, session.userId, parsed.data.name))
++      ? null
++      : createProject(q, { ownerId: session.userId, ...parsed.data }),
++  )
++  if (!project) return { status: 'error', fieldErrors: { name: [DUPLICATE_NAME] }, values }
++  return { status: 'ok', projectId: project.id }
++}
+diff --git a/lib/projects.ts b/lib/projects.ts
+index 36b96fe..3aa0c63 100644
+--- a/lib/projects.ts
++++ b/lib/projects.ts
+@@ -17,6 +17,15 @@ export async function getProject(q: Queryable, id: string): Promise<Project | nu
+   return rows[0] ?? null
+ }
+ 
++/** Whether the owner already has a project with this name, ignoring case. */
++export async function ownerHasProjectNamed(q: Queryable, ownerId: string, name: string): Promise<boolean> {
++  const { rows } = await q.query(
++    'select 1 from public.projects where owner_id = $1 and lower(name) = lower($2) limit 1',
++    [ownerId, name],
++  )
++  return rows.length > 0
++}
++
+ export async function createProject(
+   q: Queryable,
+   input: { ownerId: string; name: string; description?: string | null },
+diff --git a/lib/validation/project.ts b/lib/validation/project.ts
+new file mode 100644
+index 0000000..ad0f710
+--- /dev/null
++++ b/lib/validation/project.ts
+@@ -0,0 +1,32 @@
++import { z } from 'zod'
++
++export const NAME_MAX = 80
++export const DESCRIPTION_MAX = 500
++
++const ProjectInput = z.object({
++  name: z
++    .string({ error: 'Name is required.' })
++    .trim()
++    .min(1, 'Name is required.')
++    .max(NAME_MAX, `Name must be at most ${NAME_MAX} characters.`),
++  description: z
++    .string({ error: 'Description must be text.' })
++    .trim()
++    .max(DESCRIPTION_MAX, `Description must be at most ${DESCRIPTION_MAX} characters.`)
++    .nullish()
++    .transform((v) => (v ? v : null)),
++})
++
++export type ProjectInput = z.output<typeof ProjectInput>
++export type ProjectFieldErrors = Partial<Record<'name' | 'description', string[]>>
++
++export const DUPLICATE_NAME = 'You already have a project with this name.'
++
++/** The rules for a project's name and description, shared by the form and the API. */
++export function validateProjectInput(
++  input: unknown,
++): { ok: true; data: ProjectInput } | { ok: false; fieldErrors: ProjectFieldErrors } {
++  const parsed = ProjectInput.safeParse(input ?? {})
++  if (parsed.success) return { ok: true, data: parsed.data }
++  return { ok: false, fieldErrors: z.flattenError(parsed.error).fieldErrors }
++}

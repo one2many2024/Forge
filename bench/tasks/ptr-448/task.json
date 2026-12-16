@@ -1,0 +1,45 @@
+{
+  "id": "ptr-448",
+  "kind": "real",
+  "type": "bugfix",
+  "filesChanged": 1,
+  "size": "S",
+  "postCutoff": true,
+  "source": {
+    "repo": "pillarjs/path-to-regexp",
+    "license": "MIT",
+    "url": "https://github.com/pillarjs/path-to-regexp",
+    "pr": 448,
+    "issue": null,
+    "parentSha": "c83a925ba75a4f75e035805b9ea9c46bd33d3a35",
+    "mergeSha": "b42b3d01cfb23bdb538b8e0f24905b4938d26665",
+    "mergedAt": "2026-08-04"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --before=2026-08-05",
+  "testCmd": "npx vitest related --run --exclude src/redos.spec.ts {file}",
+  "checks": [
+    {
+      "name": "build",
+      "cmd": "npm run build"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "src/index.spec.ts",
+      "sha256": "9b886c29f4acb8a32339fe9b61e38dbdb8752d8e853d0cc9333817accd1ddb79"
+    },
+    {
+      "path": "src/cases.spec.ts",
+      "sha256": "3a2d749ef1a4efb19bcf122bc128944e2509e1ce62300e9ec298b197094afbcf"
+    }
+  ],
+  "preTests": [],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

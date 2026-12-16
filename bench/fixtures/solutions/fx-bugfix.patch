@@ -1,0 +1,13 @@
+diff --git a/jobs/purge-archived-notes.ts b/jobs/purge-archived-notes.ts
+index 706b2b1..fbc6ab2 100644
+--- a/jobs/purge-archived-notes.ts
++++ b/jobs/purge-archived-notes.ts
+@@ -1,7 +1,7 @@
+ import type { JobDeps } from '../lib/deps.ts'
+ 
+ export const DEFAULT_RETENTION_DAYS = 30
+-const DAY_MS = 24 * 60 * 60
++const DAY_MS = 24 * 60 * 60 * 1000
+ 
+ export interface PurgeResult {
+   purged: number

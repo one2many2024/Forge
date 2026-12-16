@@ -1,0 +1,45 @@
+{
+  "id": "hono-5250",
+  "kind": "real",
+  "type": "bugfix",
+  "filesChanged": 1,
+  "size": "S",
+  "postCutoff": true,
+  "source": {
+    "repo": "honojs/hono",
+    "license": "MIT",
+    "url": "https://github.com/honojs/hono",
+    "pr": 5250,
+    "issue": null,
+    "parentSha": "a19462879716e7b600daed8eb3a1b2af4bd68feb",
+    "mergeSha": "eea9735fe308e6549509c312d80e13cd9e18898b",
+    "mergedAt": "2026-08-17"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps --before=2026-08-18 && npm install --no-save --ignore-scripts --no-audit --no-fund --legacy-peer-deps --before=2026-08-18 vite@8.0.13",
+  "testCmd": "npx vitest run --project=main --coverage.enabled=false {file}",
+  "checks": [
+    {
+      "name": "typecheck",
+      "cmd": "npx tsc -p tsconfig.spec.json"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "src/middleware/csrf/index.test.ts",
+      "sha256": "964b2a2d5afe0b463492befd1d1702ab69689ecb781de8cd5a6348288264d81c"
+    }
+  ],
+  "preTests": [
+    "src/middleware/cors/index.test.ts",
+    "src/middleware/secure-headers/index.test.ts",
+    "src/middleware/basic-auth/index.test.ts"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

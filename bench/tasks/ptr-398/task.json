@@ -1,0 +1,41 @@
+{
+  "id": "ptr-398",
+  "kind": "real",
+  "type": "feature",
+  "filesChanged": 1,
+  "size": "S",
+  "postCutoff": false,
+  "source": {
+    "repo": "pillarjs/path-to-regexp",
+    "license": "MIT",
+    "url": "https://github.com/pillarjs/path-to-regexp",
+    "pr": 398,
+    "issue": null,
+    "parentSha": "265a2a7a26916a18fc6d1c5936c878a32a0fedb7",
+    "mergeSha": "2a7f2a4e9ba42eee41aa9d7a1a69eddb43b79a61",
+    "mergedAt": "2025-08-19"
+  },
+  "install": "npm ci --ignore-scripts --no-audit --no-fund",
+  "testCmd": "npx vitest related --run {file}",
+  "checks": [
+    {
+      "name": "build",
+      "cmd": "npm run build"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "src/index.spec.ts",
+      "sha256": "32942276c598167e53ec03ebf9a91a3c94d409f26204af1c6b256a2973942ba2"
+    }
+  ],
+  "preTests": [],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}
