@@ -19,6 +19,16 @@ commit (what each does and does not do, with a citation for every cell:
 | Gap audit | ✅ | — | — | — | — | — | — |
 | Run summary (+ Value, with the benchmark) | ✅ tokens and time; Value block not yet | — | — | partial | — | partial | — |
 
+> **Prerequisite: the babysitter plugin.** `/forge:build` runs on the
+> [babysitter](https://github.com/a5c-ai/babysitter) run engine, so install it before Forge:
+>
+> ```bash
+> claude plugin marketplace add a5c-ai/babysitter
+> claude plugin install --scope user babysitter@a5c.ai
+> ```
+>
+> then restart Claude Code. `/forge:help` checks for it. `/forge:ship` needs the `Workflow` tool instead.
+
 Forge runs a full feature arc — reuse-audit → plan → frozen requirements → test-driven
 implementation → parallel review battery → proven findings → full quality gate → evidence → do-NOT-merge PR →
 gap-audit → run-summary — on top of the

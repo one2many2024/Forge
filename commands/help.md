@@ -5,6 +5,14 @@ argument-hint: "(no arguments)"
 
 # /forge:help — how to use forge
 
+First check the prerequisite: the babysitter plugin is installed when a `babysitter:` skill or
+`/babysitter:` command is available in this session (or `claude plugin list` shows
+`babysitter@a5c.ai`). If it is not installed, start your reply with this warning, then print the guide:
+
+> ⚠️ babysitter is not installed, and `/forge:build` needs it. Install it with
+> `claude plugin marketplace add a5c-ai/babysitter` and
+> `claude plugin install --scope user babysitter@a5c.ai`, then restart Claude Code.
+
 Print the guide below to the user verbatim (fill in nothing — it is static help). Do not run
 any task; if the user included a task prompt, tell them to pass it to `/forge:build` or
 `/forge:ship` instead.
