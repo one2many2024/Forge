@@ -279,15 +279,19 @@ const sameFinding = (e, rec) => isObj(rec.finding) && posix(rec.finding.file || 
 // joins an index entry only when it names the same file:line. An index or record from another
 // branch, a record the index does not list and an unreadable file are left out, and said so in
 // `warnings`. Without an index there are no entries: the counts would be wrong, not just smaller.
-export function loadLedger(dir, { branch = null } = {}) {
+export function loadLedger(dir, { branch = null, since = null } = {}) {
   const warnings = []
   let index = null
+  let stamp = null
   const indexFile = path.join(dir, 'findings.json')
   if (fs.existsSync(indexFile)) {
     try {
       const j = readJson(indexFile)
+      stamp = { recordedAt: typeof j.recordedAt === 'string' ? j.recordedAt : null, head: typeof j.head === 'string' ? j.head : null }
       if (branch && j.branch && j.branch !== branch) warnings.push(`ledger index from branch ${oneLine(j.branch, 100)} ignored`)
-      else index = (Array.isArray(j.findings) ? j.findings : []).map(indexEntry).filter(Boolean)
+      else if (since && stamp.recordedAt && Date.parse(stamp.recordedAt) < Date.parse(since)) {
+        return { entries: [], warnings: [], indexed: false, records: 0, stale: stamp }
+      } else index = (Array.isArray(j.findings) ? j.findings : []).map(indexEntry).filter(Boolean)
     } catch (e) { warnings.push(`findings.json unreadable (${oneLine(e.message, 80)})`) }
   }
   const records = new Map()
@@ -309,7 +313,7 @@ export function loadLedger(dir, { branch = null } = {}) {
   const listed = new Set(index.map((e) => e.id))
   const stray = [...records.keys()].filter((id) => !listed.has(id))
   if (stray.length) warnings.push(`${stray.length} stale proof record(s) not in the index ignored (${stray.join(', ')})`)
-  return { entries, warnings, indexed: true, records: records.size }
+  return { entries, warnings, indexed: true, records: records.size, ...(stamp || {}) }
 }
 export const isProven = (e) => !!(e && e.record && recomputeProof(e.record).status === 'proven')
 export const lastFix = (e) => (e && e.record && Array.isArray(e.record.fix) && e.record.fix.length ? e.record.fix[e.record.fix.length - 1] : null)
@@ -322,6 +326,7 @@ export function findingsLine(ledger) {
   if (!ledger) return 'Findings: not recorded'
   const l = Array.isArray(ledger) ? { entries: ledger, warnings: [], indexed: true, records: 0 } : ledger
   const warnings = Array.isArray(l.warnings) ? l.warnings : []
+  if (l.stale) return `Findings: not recorded in this run (the ledger on disk was recorded ${l.stale.recordedAt}${l.stale.head ? ` at ${String(l.stale.head).slice(0, 7)}` : ''})`
   if (!l.indexed) {
     const why = [l.records ? `no ledger index; ${l.records} proof record(s) on disk` : '', ...warnings].filter(Boolean).join('; ')
     return `Findings: not recorded (${why || 'no ledger index'})`
@@ -395,13 +400,41 @@ function writeRecord(ctx, rec) {
 // Start of a run: drop the previous run's ledger, records, inputs and parked tests (ids restart at
 // F1 every run, so leftovers would be joined to unrelated findings). Nothing else is touched.
 function resetLedger(ctx) {
+  for (const d of [ctx.dir, ctx.proveDir]) {
+    let st = null
+    try { st = fs.lstatSync(d) } catch { /* absent: nothing to reset there */ }
+    if (st && st.isSymbolicLink()) return { reset: 0, resetError: `refused: ${posix(path.relative(ctx.cwd, d))} is a symbolic link or junction` }
+  }
   let n = 0
   const rm = (p) => { if (fs.existsSync(p)) { fs.rmSync(p, { recursive: true, force: true }); n += 1 } }
   rm(path.join(ctx.dir, 'findings.json'))
   let names = []
   try { names = fs.readdirSync(ctx.proveDir) } catch { /* no prove dir yet */ }
   for (const nm of names) if (/^(F\d{1,4}(\.input\.json|\.json|\.parked)|record\.input\.json)$/.test(nm)) rm(path.join(ctx.proveDir, nm))
-  return n
+  return { reset: n }
+}
+
+// Where a proof test may live: a regular file (not a directory or link), inside the repo, not in
+// .git, node_modules or the ledger dir, not gitignored, and new to git. Only such a file is ever run
+// as a proof or moved by park(). null when it is fine.
+function testPathProblem(ctx, file) {
+  const abs = path.join(ctx.cwd, file)
+  const rel = posix(path.relative(ctx.cwd, abs))
+  const ledger = posix(path.relative(ctx.cwd, ctx.dir))
+  if (rel.split('/').some((seg) => seg === '.git' || seg === 'node_modules') || rel === ledger || rel.startsWith(`${ledger}/`)) {
+    return 'bad input: the proof test must not live in .git, node_modules or the ledger dir'
+  }
+  let st = null
+  try { st = fs.lstatSync(abs) } catch { return null } // absent: the head runs report "not found"
+  if (!st.isFile()) return 'bad input: the proof test must be a regular file (not a directory or a link)'
+  try {
+    const real = fs.realpathSync(path.dirname(abs))
+    const root = fs.realpathSync(ctx.cwd)
+    if (real !== root && !real.startsWith(root + path.sep)) return 'bad input: the proof test resolves outside the repo'
+  } catch { return 'bad input: the proof test\'s folder cannot be resolved' }
+  if (gitOk(ctx.cwd, 'check-ignore', '-q', '--', rel)) return 'bad input: the proof test is gitignored'
+  if (gitOk(ctx.cwd, 'ls-files', '--error-unmatch', '--', rel)) return 'bad input: the proof test must be a new file git does not know yet (it is tracked or staged)'
+  return null
 }
 
 function validateRunInput(x) {
@@ -417,13 +450,19 @@ function validateRunInput(x) {
 
 // A proof test that will not be fixed (not proven, or set aside) is moved out of the working tree,
 // so a deliberately failing test never turns the gate red; it is kept under <dir>/prove/<id>.parked.
+// The parked copy ends in .parked so no test runner or linter glob picks it up. Never throws: a move
+// that fails is reported in the record, and the record is still written.
 function park(ctx, id, file) {
   const from = path.join(ctx.cwd, file)
-  if (!fs.existsSync(from)) return null
-  const to = path.join(ctx.proveDir, `${id}.parked`, file)
-  fs.mkdirSync(path.dirname(to), { recursive: true })
-  fs.renameSync(from, to)
-  return posix(path.relative(ctx.cwd, to))
+  if (!fs.existsSync(from)) return { parked: null, parkError: null }
+  const to = path.join(ctx.proveDir, `${id}.parked`, `${file}.parked`)
+  try {
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    try { fs.renameSync(from, to) } catch { fs.copyFileSync(from, to); fs.unlinkSync(from) }
+    return { parked: posix(path.relative(ctx.cwd, to)), parkError: null }
+  } catch (e) {
+    return { parked: null, parkError: `the proof test could not be moved out of the tree (${oneLine(e.message, 120)}); delete ${file} by hand` }
+  }
 }
 
 function cmdRun(ctx) {
@@ -432,10 +471,17 @@ function cmdRun(ctx) {
   const inPath = path.resolve(ctx.cwd, inArg)
   let x
   try { x = readJson(inPath) } catch (e) { return { status: 'invalid', reason: `bad input: unreadable (${oneLine(e.message, 120)})` } }
-  const named = path.dirname(inPath) !== ctx.proveDir || path.basename(inPath) === `${x && x.id}.input.json`
-  const bad = validateRunInput(x) || (!named ? `bad input: ${path.basename(inPath)} must be named after its id (${x.id}.input.json)` : null) ||
-    (gitOk(ctx.cwd, 'ls-files', '--error-unmatch', '--', posix(x.test.file)) ? 'bad input: the proof test must be a new file (it is tracked at HEAD)' : null)
-  if (bad) return { id: x && ID_RE.test(String(x.id || '')) ? x.id : null, status: 'invalid', reason: bad }
+  const okId = isObj(x) && ID_RE.test(String(x.id || '')) ? x.id : null
+  const okFile = isObj(x) && isObj(x.test) && safeRelPath(x.test.file) ? posix(x.test.file) : null
+  const unsafe = okFile ? testPathProblem(ctx, okFile) : null
+  if (unsafe) return { id: okId, status: 'invalid', reason: unsafe }
+  const named = path.dirname(inPath) !== ctx.proveDir || path.basename(inPath) === `${okId}.input.json`
+  const bad = validateRunInput(x) || (!named ? `bad input: ${path.basename(inPath)} must be named after its id (${okId}.input.json)` : null)
+  if (bad) {
+    // A safe, new proof test rejected for another reason is still moved out of the tree.
+    const pk = okId && okFile ? park(ctx, okId, okFile) : { parked: null, parkError: null }
+    return { id: okId, status: 'invalid', reason: bad, parked: pk.parked, ...(pk.parkError ? { parkError: pk.parkError } : {}) }
+  }
   const id = x.id
   const marker = proofMarker(id)
   const testFile = posix(x.test.file)
@@ -465,11 +511,15 @@ function cmdRun(ctx) {
     score: Number.isInteger(x.score) ? x.score : null, scoreReason: oneLine(x.scoreReason, 300), minScore,
     decision: worth ? worth.decision : null,
   }
-  if (proof.status !== 'proven' || rec.decision === 'set-aside') rec.test.parked = park(ctx, id, testFile)
+  if (proof.status !== 'proven' || rec.decision === 'set-aside') {
+    const pk = park(ctx, id, testFile)
+    rec.test.parked = pk.parked
+    if (pk.parkError) rec.test.parkError = pk.parkError
+  }
   writeRecord(ctx, rec)
   // The input is consumed when it lives in the prove dir (where the agent is told to write it).
   if (path.dirname(inPath) === ctx.proveDir) { try { fs.unlinkSync(inPath) } catch { /* already gone */ } }
-  return { id, status: proof.status, reason: proof.reason, control: proof.control, score: rec.score, decision: rec.decision, parked: rec.test.parked || null }
+  return { id, status: proof.status, reason: proof.reason, control: proof.control, score: rec.score, decision: rec.decision, parked: rec.test.parked || null, ...(rec.test.parkError ? { parkError: rec.test.parkError } : {}) }
 }
 
 // Re-run the UNCHANGED proof test once at HEAD. A test edited since the proof is never "fixed".
@@ -517,7 +567,7 @@ function cmdRecord(ctx) {
     if (e && !ids.has(e.id)) { ids.add(e.id); kept.push(e) }
   }
   fs.mkdirSync(ctx.dir, { recursive: true })
-  fs.writeFileSync(path.join(ctx.dir, 'findings.json'), JSON.stringify({ schema: 1, branch, recordedAt: new Date().toISOString(), findings: kept }, null, 2) + '\n')
+  fs.writeFileSync(path.join(ctx.dir, 'findings.json'), JSON.stringify({ schema: 1, branch, head: makeGit(ctx.cwd)('rev-parse', 'HEAD') || null, recordedAt: new Date().toISOString(), findings: kept }, null, 2) + '\n')
   if (path.dirname(inPath) === ctx.proveDir) { try { fs.unlinkSync(inPath) } catch { /* already gone */ } }
   return { ok: true, recorded: kept.length, rejected: list.length - kept.length, line: findingsLine(loadLedger(ctx.dir, { branch })) }
 }
@@ -527,7 +577,7 @@ function main(argv) {
   const ctx = cliContext(argv.slice(1))
   let out
   try {
-    if (sub === 'config') out = { ...parseProveConfig(loadForgeJson(ctx.cwd)), ...(ctx.flag('--reset') ? { reset: resetLedger(ctx) } : {}) }
+    if (sub === 'config') out = { ...parseProveConfig(loadForgeJson(ctx.cwd)), ...(ctx.flag('--reset') ? resetLedger(ctx) : {}) }
     else if (sub === 'run') out = cmdRun(ctx)
     else if (sub === 'check-fix') out = cmdCheckFix(ctx)
     else if (sub === 'record') out = cmdRecord(ctx)

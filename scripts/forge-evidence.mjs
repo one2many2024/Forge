@@ -446,7 +446,7 @@ function originCell(o) { return o === 'plan' ? 'plan (agent-added)' : o || '—'
 // file:line, proof test, fix commit, score and the status this script computed.
 function findingsBlock(f) {
   if (!f) return []
-  const L = ['', '### Proven findings', f.line]
+  const L = ['', '### Proven findings', f.line, ...(f.stamp ? ['', `_${f.stamp}_`] : [])]
   if (!f.rows.length) return [...L, '', 'No finding was proven.']
   L.push('', '| Finding | Where | Proof test | Fix commit | Score | Status |', '|---|---|---|---|---|---|')
   for (const r of f.rows) {
@@ -660,7 +660,7 @@ async function report() {
     findings = { line: `Findings: not graded — scripts/forge-prove.mjs could not be loaded (${proveLoadError || 'missing'})`, rows: [] }
     openItems.push(`Proven findings not graded: copy scripts/forge-prove.mjs beside forge-evidence.mjs (${proveLoadError || 'missing'})`)
   } else if (ledger) {
-    findings = { line: PROVE.findingsLine(ledger), rows: [] }
+    findings = { line: PROVE.findingsLine(ledger), rows: [], stamp: ledger.recordedAt ? `Ledger recorded ${ledger.recordedAt}${ledger.head ? ` at ${String(ledger.head).slice(0, 7)}` : ''} on ${branch}; a later run that proves nothing leaves it in place.` : null }
     for (const e of ledgerEntries.filter(PROVE.isProven)) {
       const g = gradeId(e.id)
       const fix = PROVE.lastFix(e)
