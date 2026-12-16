@@ -295,6 +295,8 @@ test('R75: run — code new on the branch uses the sanity case at the head as it
   const noSanity = cli(dir, 'run', '--input', input(dir, { id: 'F5', finding: f, test: { file: 'test/mul.proof.test.mjs', name: 'mul works' }, cmd: cmd('test/mul.proof.test.mjs') }), '--base', 'main')
   assert.equal(noSanity.status, 'invalid')
   assert.match(noSanity.reason, /no control/)
+  assert.ok(!fs.existsSync(path.join(dir, 'test/mul.proof.test.mjs')), 'the invalid proof test was parked')
+  w(dir, 'test/mul.proof.test.mjs', proofTest('mul', 6, 'F5', '../mul.mjs')) // the verifier writes it again
   const r = cli(dir, 'run', '--input', input(dir, { id: 'F5', finding: f, test: { file: 'test/mul.proof.test.mjs', name: 'mul works' }, cmd: cmd('test/mul.proof.test.mjs'), sanityCmd: cmd('test/mul.sanity.test.mjs') }), '--base', 'main')
   assert.equal(r.status, 'proven', r.reason)
   assert.equal(r.control, 'sanity')
@@ -456,6 +458,9 @@ test('review: check-fix on an uncommitted fix records it, and the summary line d
   const r = cli(dir, 'check-fix', '--id', 'F1')
   assert.equal(r.status, 'fixed')
   assert.match(r.reason, /not committed/)
+  const idx = path.join(dir, '.a5c', 'forge', 'prove', 'record.input.json')
+  fs.writeFileSync(idx, JSON.stringify({ findings: [{ id: 'F1', ...finding, path: 'prove' }] }))
+  cli(dir, 'record', '--input', idx)
   const line = execFileSync(NODE, [SCRIPT, 'line', '--cwd', dir], { encoding: 'utf8' }).trim()
   assert.match(line, /1 proven · 0 fixed/)
 })
