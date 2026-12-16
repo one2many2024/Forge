@@ -569,6 +569,7 @@ test('review: config --reset refuses a prove dir that is a symbolic link', () =>
   fs.symlinkSync(outside, path.join(dir, '.a5c', 'forge', 'prove'), process.platform === 'win32' ? 'junction' : 'dir')
   const r = cli(dir, 'config', '--reset')
   assert.match(String(r.resetError || ''), /link/)
+  assert.ok(r.warnings.some((w) => /reset refused.*link/.test(w)), 'the refusal reaches the warnings the prove:config agent forwards')
   assert.ok(fs.existsSync(path.join(outside, 'F1.json')), 'nothing outside the repo was deleted')
 })
 
