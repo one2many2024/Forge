@@ -1,0 +1,553 @@
+{
+  "date": "2026-12-16-pilot",
+  "protocolHash": "509ece8359cfb0eba1168192bfe51dca96265d6a6df67dc3d03ba4725c6956af",
+  "seed": 20261216,
+  "resamples": 2000,
+  "pilot": true,
+  "partial": false,
+  "runs": 6,
+  "excluded": 0,
+  "stoppedByBudget": 1,
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "versions": {
+    "forge": [
+      "0.10.0"
+    ],
+    "claudeCode": [
+      "2.1.339 (Claude Code)"
+    ]
+  },
+  "overall": {
+    "nTasks": 3,
+    "tooFew": true,
+    "rows": {
+      "firstRunSuccess": {
+        "without": 1,
+        "with": 1,
+        "diff": 0,
+        "ci": [
+          0,
+          0
+        ]
+      },
+      "successWithin3": {
+        "without": 1,
+        "with": 1,
+        "diff": 0,
+        "ci": [
+          0,
+          0
+        ]
+      },
+      "hiddenPassRate": {
+        "without": 1,
+        "with": 1,
+        "diff": 0,
+        "ci": [
+          0,
+          0
+        ]
+      },
+      "regressionsPerRun": {
+        "without": 0,
+        "with": 0,
+        "diff": 0,
+        "ci": [
+          0,
+          0
+        ]
+      },
+      "costPerRun": {
+        "without": 0.484707,
+        "with": 4.078226,
+        "diff": 3.593519,
+        "ci": [
+          3.505603,
+          3.700318
+        ]
+      },
+      "modelGraded": {
+        "without": null,
+        "with": null,
+        "diff": null,
+        "ci": null
+      },
+      "costPerSuccess": {
+        "without": 0.484707,
+        "with": 4.078226,
+        "diff": 3.593519,
+        "ci": [
+          3.505603,
+          3.700318
+        ]
+      },
+      "timePerSuccess": {
+        "without": 1.076589,
+        "with": 7.348261,
+        "diff": 6.271672,
+        "ci": [
+          5.348317,
+          7.5515
+        ]
+      }
+    }
+  },
+  "bySize": {
+    "S": {
+      "nTasks": 3,
+      "tooFew": true,
+      "rows": {
+        "firstRunSuccess": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "successWithin3": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "hiddenPassRate": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "regressionsPerRun": {
+          "without": 0,
+          "with": 0,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "costPerRun": {
+          "without": 0.484707,
+          "with": 4.078226,
+          "diff": 3.593519,
+          "ci": [
+            3.505603,
+            3.700318
+          ]
+        },
+        "modelGraded": {
+          "without": null,
+          "with": null,
+          "diff": null,
+          "ci": null
+        },
+        "costPerSuccess": {
+          "without": 0.484707,
+          "with": 4.078226,
+          "diff": 3.593519,
+          "ci": [
+            3.505603,
+            3.700318
+          ]
+        },
+        "timePerSuccess": {
+          "without": 1.076589,
+          "with": 7.348261,
+          "diff": 6.271672,
+          "ci": [
+            5.348317,
+            7.5515
+          ]
+        }
+      }
+    }
+  },
+  "byType": {
+    "feature": {
+      "nTasks": 1,
+      "tooFew": true,
+      "rows": {
+        "firstRunSuccess": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "successWithin3": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "hiddenPassRate": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "regressionsPerRun": {
+          "without": 0,
+          "with": 0,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "costPerRun": {
+          "without": 0.51495,
+          "with": 4.020553,
+          "diff": 3.505603,
+          "ci": [
+            3.505603,
+            3.505603
+          ]
+        },
+        "modelGraded": {
+          "without": null,
+          "with": null,
+          "diff": null,
+          "ci": null
+        },
+        "costPerSuccess": {
+          "without": 0.51495,
+          "with": 4.020553,
+          "diff": 3.505603,
+          "ci": [
+            3.505603,
+            3.505603
+          ]
+        },
+        "timePerSuccess": {
+          "without": 1.116517,
+          "with": 8.668017,
+          "diff": 7.5515,
+          "ci": [
+            7.5515,
+            7.5515
+          ]
+        }
+      }
+    },
+    "bugfix": {
+      "nTasks": 1,
+      "tooFew": true,
+      "rows": {
+        "firstRunSuccess": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "successWithin3": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "hiddenPassRate": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "regressionsPerRun": {
+          "without": 0,
+          "with": 0,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "costPerRun": {
+          "without": 0.377998,
+          "with": 4.078316,
+          "diff": 3.700318,
+          "ci": [
+            3.700318,
+            3.700318
+          ]
+        },
+        "modelGraded": {
+          "without": null,
+          "with": null,
+          "diff": null,
+          "ci": null
+        },
+        "costPerSuccess": {
+          "without": 0.377998,
+          "with": 4.078316,
+          "diff": 3.700318,
+          "ci": [
+            3.700318,
+            3.700318
+          ]
+        },
+        "timePerSuccess": {
+          "without": 0.6555,
+          "with": 6.5707,
+          "diff": 5.9152,
+          "ci": [
+            5.9152,
+            5.9152
+          ]
+        }
+      }
+    },
+    "security": {
+      "nTasks": 1,
+      "tooFew": true,
+      "rows": {
+        "firstRunSuccess": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "successWithin3": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "hiddenPassRate": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "regressionsPerRun": {
+          "without": 0,
+          "with": 0,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "costPerRun": {
+          "without": 0.561173,
+          "with": 4.13581,
+          "diff": 3.574637,
+          "ci": [
+            3.574637,
+            3.574637
+          ]
+        },
+        "modelGraded": {
+          "without": null,
+          "with": null,
+          "diff": null,
+          "ci": null
+        },
+        "costPerSuccess": {
+          "without": 0.561173,
+          "with": 4.13581,
+          "diff": 3.574637,
+          "ci": [
+            3.574637,
+            3.574637
+          ]
+        },
+        "timePerSuccess": {
+          "without": 1.45775,
+          "with": 6.806067,
+          "diff": 5.348317,
+          "ci": [
+            5.348317,
+            5.348317
+          ]
+        }
+      }
+    }
+  },
+  "byCutoff": {
+    "pre": {
+      "nTasks": 2,
+      "tooFew": true,
+      "rows": {
+        "firstRunSuccess": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "successWithin3": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "hiddenPassRate": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "regressionsPerRun": {
+          "without": 0,
+          "with": 0,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "costPerRun": {
+          "without": 0.538062,
+          "with": 4.078181,
+          "diff": 3.54012,
+          "ci": [
+            3.505603,
+            3.574637
+          ]
+        },
+        "modelGraded": {
+          "without": null,
+          "with": null,
+          "diff": null,
+          "ci": null
+        },
+        "costPerSuccess": {
+          "without": 0.538062,
+          "with": 4.078181,
+          "diff": 3.54012,
+          "ci": [
+            3.505603,
+            3.574637
+          ]
+        },
+        "timePerSuccess": {
+          "without": 1.287133,
+          "with": 7.737042,
+          "diff": 6.449908,
+          "ci": [
+            5.348317,
+            7.5515
+          ]
+        }
+      }
+    },
+    "post": {
+      "nTasks": 1,
+      "tooFew": true,
+      "rows": {
+        "firstRunSuccess": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "successWithin3": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "hiddenPassRate": {
+          "without": 1,
+          "with": 1,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "regressionsPerRun": {
+          "without": 0,
+          "with": 0,
+          "diff": 0,
+          "ci": [
+            0,
+            0
+          ]
+        },
+        "costPerRun": {
+          "without": 0.377998,
+          "with": 4.078316,
+          "diff": 3.700318,
+          "ci": [
+            3.700318,
+            3.700318
+          ]
+        },
+        "modelGraded": {
+          "without": null,
+          "with": null,
+          "diff": null,
+          "ci": null
+        },
+        "costPerSuccess": {
+          "without": 0.377998,
+          "with": 4.078316,
+          "diff": 3.700318,
+          "ci": [
+            3.700318,
+            3.700318
+          ]
+        },
+        "timePerSuccess": {
+          "without": 0.6555,
+          "with": 6.5707,
+          "diff": 5.9152,
+          "ci": [
+            5.9152,
+            5.9152
+          ]
+        }
+      }
+    }
+  }
+}

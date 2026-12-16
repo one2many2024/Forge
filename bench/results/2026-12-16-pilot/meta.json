@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-16",
+  "pilot": true,
+  "budgetUsd": 15,
+  "runCapUsd": 4,
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "arms": [
+    "baseline",
+    "forge"
+  ],
+  "repeats": 1,
+  "maxSessions": 1,
+  "seed": 20261216,
+  "protocolHash": "509ece8359cfb0eba1168192bfe51dca96265d6a6df67dc3d03ba4725c6956af",
+  "forgeVersion": "0.10.0",
+  "forgeCommit": "61ae750",
+  "claudeCodeVersion": "2.1.339 (Claude Code)",
+  "network": "unrestricted (host): Windows, no per-process firewall rule configured",
+  "settingSources": "project,local",
+  "permissionMode": "bypassPermissions",
+  "modelCutoff": "2026-06",
+  "auth": "Claude Code login",
+  "planned": 6,
+  "spentUsd": 13.69,
+  "partial": false,
+  "skipped": 0,
+  "completed": 6
+}
