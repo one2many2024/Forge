@@ -45,14 +45,27 @@ function qaBlock() {
 }
 const lineWith = (text, re) => text.split('\n').filter((l) => re.test(l))
 
+// 0.9.0 adds a second marked block (the Prove step, tests/build-prove.test.mjs). It is removed the
+// same way before the comparison, so everything outside BOTH blocks must still equal 0.7.0.
+const PROVE_START = '<!-- forge-prove:start -->'
+const PROVE_END = '<!-- forge-prove:end -->'
+function withoutProveBlock(text) {
+  const s = text.indexOf(PROVE_START), e = text.indexOf(PROVE_END)
+  if (s < 0 && e < 0) return text
+  assert.ok(s >= 0 && e > s, 'the forge-prove markers are both present, in order')
+  return text.slice(0, s) + text.slice(e + PROVE_END.length).replace(/^\n/, '')
+}
+
 test('R1: build.md with the forge-qa block removed equals the 0.7.0 build.md', (t) => {
   const old = baseFile('commands/build.md')
   if (!old) return t.skip(`git show ${BASE_SHA}:commands/build.md unavailable`)
-  const { s, e } = qaBlock()
+  const doc = withoutProveBlock(BUILD)
+  const s = doc.indexOf(START), e = doc.indexOf(END) + END.length
+  assert.ok(s >= 0 && e > s, 'the forge-qa markers are present, in order')
   const variants = [
-    BUILD.slice(0, s) + BUILD.slice(e).replace(/^\n/, ''),   // block + its trailing newline
-    BUILD.slice(0, s).replace(/\n$/, '') + BUILD.slice(e),   // block + its leading newline
-    (BUILD.slice(0, s) + BUILD.slice(e)).replace(/\n{3,}/g, '\n\n'), // block + one surplus blank line
+    doc.slice(0, s) + doc.slice(e).replace(/^\n/, ''),   // block + its trailing newline
+    doc.slice(0, s).replace(/\n$/, '') + doc.slice(e),   // block + its leading newline
+    (doc.slice(0, s) + doc.slice(e)).replace(/\n{3,}/g, '\n\n'), // block + one surplus blank line
   ]
   assert.ok(variants.some((v) => v === old), 'removing the marked block must give exactly the 0.7.0 file')
 })
