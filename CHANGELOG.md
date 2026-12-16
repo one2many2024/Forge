@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.10.0
+
+The value benchmark harness and the per-run Value block (finding #12). No benchmark result is
+published in this release: the pilot only sized the full run, and its numbers are not results.
+
+- **Pre-registered protocol.** `bench/PROTOCOL.md` was committed before any run. It fixes the arms
+  (a plain `claude -p` session vs `/forge:ship`, same model, effort and permission mode), the
+  primary metric (first-run success: hidden tests, the existing suite, build, lint and typecheck),
+  the secondary metrics (success within three sessions, regressions, cost and time, cost per
+  successful task), the statistics (paired by task, 95% percentile bootstrap over tasks, 10,000
+  resamples, fixed seed) and the exclusions (infrastructure failures only, re-run once). Its
+  SHA-256 is stamped on every result line.
+- **Corpus.** `bench/tasks/`: real merged PRs from permissively licensed TypeScript/JavaScript
+  repositories pinned by SHA (attribution in `bench/tasks/SOURCES.md`), statements written in our
+  own words from the issue and PR description, hidden tests read from the pinned clone only at
+  grading time; plus six authored tasks on a small Next.js + Supabase fixture app
+  (`bench/fixtures/`). `bench/validate.mjs` checks every task before any run: hidden tests fail at
+  the parent and pass at the reference.
+- **Runner.** `bench/run.mjs`: a fresh copy with no git remote outside every repository, an
+  allowlisted environment (no API keys or GitHub tokens reach a task's scripts), installs with
+  `--ignore-scripts`, seeded arm order, cost from transcript usage × the pinned
+  `bench/prices.json`, and `--budget-usd`, which stops cleanly and marks results partial.
+- **Bench mode.** `FORGE_BENCH=1` (environment only; `.a5c/forge.json` cannot set it) makes
+  `/forge:ship` commit locally and stop: no push, no PR, no Preview QA, no CI wait.
+- **Analysis.** `bench/analyze.mjs` (pure) writes the overall table and tables per size bucket,
+  per type and before/after the training cutoff. A cost per successful task with no success is
+  "—". It refuses a protocol-hash mismatch and never publishes pilot or partial results to `docs/`.
+- **Value block.** The run summary ends with *Measured in this run* and, separately, *Expected
+  compared to not using Forge* (benchmark numbers for the run's size bucket, labelled). With no
+  published benchmark, or fewer than five tasks in the bucket, it adds exactly one line,
+  `Value: No benchmark data for this task size yet`, and the rest of the summary is unchanged.
+- **README:** "What Forge costs and what you get" states the protocol, the model and that no run
+  is published yet.
+
 ## 0.9.1
 
 Positioning and directory readiness, the parts that need no benchmark numbers (owner decision P5).

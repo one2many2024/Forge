@@ -31,7 +31,7 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
 const json = (p) => JSON.parse(read(p))
 
 const VERSION = '0.7.0' // history: the 0.7.0 CHANGELOG entry checks below
-const CURRENT = '0.9.1' // the version plugin.json / marketplace.json carry now (SKIPPED.md is retitled at the branch's final step)
+const CURRENT = '0.10.0' // the version plugin.json / marketplace.json carry now (SKIPPED.md is retitled at the branch's final step)
 const PLUGIN = json('.claude-plugin/plugin.json')
 const MARKET = json('.claude-plugin/marketplace.json')
 const README = read('README.md')

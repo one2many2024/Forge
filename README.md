@@ -17,7 +17,7 @@ commit (what each does and does not do, with a citation for every cell:
 | Do-not-merge PR | ✅ | — (comments) | — | — | — | — | — |
 | Preview QA | ✅ opt-in | — | — | — | — | — | — |
 | Gap audit | ✅ | — | — | — | — | — | — |
-| Run summary (+ Value, with the benchmark) | ✅ tokens and time; Value block not yet | — | — | partial | — | partial | — |
+| Run summary (+ Value, with the benchmark) | ✅ tokens and time; Value block (no numbers until the benchmark is published) | — | — | partial | — | partial | — |
 
 > **Prerequisite: the babysitter plugin.** `/forge:build` runs on the
 > [babysitter](https://github.com/a5c-ai/babysitter) run engine, so install it before Forge:
@@ -469,6 +469,41 @@ interactive flows (clicking through forms) are out of scope in 0.8.0.
 
 ---
 
+## What Forge costs and what you get
+
+Forge spends more tokens than a plain session: a plan, tests first, a review battery, proofs, a
+full gate. Whether that buys enough is a measurement, not a claim, so Forge ships a benchmark
+harness and reports only what it measured. Results: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+
+- **Protocol:** pre-registered in [`bench/PROTOCOL.md`](bench/PROTOCOL.md) before any run; its
+  SHA-256 is stamped on every result line and `bench/analyze.mjs` refuses lines with another hash.
+  Two arms on the same tasks: a plain `claude -p` session ("implement this, make sure it builds and
+  its tests pass, commit") and `/forge:ship`, with the same model, effort and permission mode.
+- **Tasks:** real merged PRs from permissively licensed TypeScript/JavaScript repositories, reset to
+  the PR's parent, with the PR's own tests kept hidden until grading; plus six tasks on a small
+  Next.js + Supabase fixture app ([`bench/tasks/`](bench/tasks/), [`bench/fixtures/`](bench/fixtures/)).
+- **Primary metric:** first-run success (hidden tests, the existing suite, build, lint and
+  typecheck all pass). Also: success within three sessions, regressions, cost and time, and
+  **cost per successful task**, with 95% bootstrap CIs paired by task.
+- **Models:** `claude-opus-5-5` in both arms (Forge's agents inherit the session model). Cost is
+  transcript usage × the dated prices in `bench/prices.json`, never re-priced.
+- **Date:** no published run yet. A 3-task pilot ran on 2026-12-16 to size the full run; pilot
+  numbers are not results and are not shown here. Losses will be published like wins.
+
+**Per run:** the run summary ends with a **Value** block in two separate parts: *Measured in this
+run* (cost, time, findings proven and fixed, gate failures fixed before the push, regressions
+caught) and *Expected compared to not using Forge* (the benchmark's numbers for this run's size
+bucket, labelled as benchmark or estimate, never as a measurement of this run). Until the benchmark
+has at least five tasks of that size it prints one line: `Value: No benchmark data for this task
+size yet`, and no numbers.
+
+**Bench mode:** `FORGE_BENCH=1` in the environment makes `/forge:ship` commit locally and stop:
+no push, no PR, no Preview QA, no CI wait. It is read from the environment only; `.a5c/forge.json`
+cannot set it. `bench/run.mjs` sets it for the Forge arm and runs every task in a throwaway copy
+with no git remote.
+
+---
+
 ## What stays human — in both modes (never automated)
 
 - **Merge to `main`** — always requires human review. Forge only ever opens a do-NOT-merge PR.
@@ -738,7 +773,7 @@ from the plugin (ship):
   which adds a skipped run (only a skip) to `SKIPPED.md` → `## Open items`, idempotently, and
   `forge-qa.mjs table`, the Markdown QA table (route, viewport, status, failing findings,
   screenshot) shown with the evidence table at the build sign-off.
-- **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
+- **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript). Ends with the Value block from **`forge-value.mjs`** (pure; reads `docs/benchmark-summary.json` when published).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /
   `--clear-unattended <id>` is the marker CLI `commands/ship.md` calls.

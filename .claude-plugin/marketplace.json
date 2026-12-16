@@ -11,7 +11,7 @@
     {
       "name": "forge",
       "source": "./",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "description": "The /forge two-step orchestration arc (requires the babysitter plugin): babysitter PLAN then EXECUTE, then an 'anything left out?' gap-audit. Bundles eight review agents, plus an optional cross-model review lens."
     }
   ]
