@@ -2,13 +2,25 @@
 // tests) is injected, so planning, budgeting, isolation and grading are testable with no network.
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
 import { mulberry32 } from './stats.mjs'
 import { cleanEnv } from './env.mjs'
-import { copyReal, copyFixture, sh, hiddenContents, grade, runFiles, runChecks, sha256 } from './workspace.mjs'
+import { copyReal, copyFixture, hiddenContents, grade, runFiles, runChecks, sha256, hostExecutor } from './workspace.mjs'
 
 export const BASELINE_INSTRUCTION = 'Implement this. Make sure it builds and its tests pass, then commit.'
 export const MAX_SESSIONS = 3
+// The arms of this benchmark. The optional `forge-no-review` ablation of PROTOCOL §2 was dropped by
+// the owner on 2026-12-17 (PROTOCOL-AMENDMENT-2026-12-17 §3): /forge:ship has no --no-review flag.
+export const ARMS = Object.freeze(['baseline', 'forge'])
+export function assertArms(arms) {
+  for (const a of arms) if (!ARMS.includes(a)) throw new Error(`unknown arm ${a}: the arms are ${ARMS.join(', ')}`)
+  return arms
+}
+// What a session costs against the budget cap: the larger of the transcript cost at pinned prices
+// and the cost Claude Code reports, so the money billed to the key stays under the cap.
+export function spendOf({ costUsd, reportedUsd }) {
+  const a = Number(costUsd); const b = Number(reportedUsd)
+  return Math.max(Number.isFinite(a) ? a : 0, reportedUsd != null && Number.isFinite(b) ? b : 0)
+}
 
 // ── plan ───────────────────────────────────────────────────────────────────────
 // One entry per task × arm × repeat. Within each (task, repeat) the arm order is shuffled with a
@@ -42,7 +54,7 @@ export async function runAll({ plan, budgetUsd = Infinity, minRunUsd = 0.5, exec
       const remaining = round2(budgetUsd - spent)
       if (remaining < minRunUsd) break
       const res = await execRun(p, { maxUsd: remaining, attempt })
-      spent = round2(spent + (Number(res.costUsdTotal) || 0))
+      spent = round2(spent + (Number(res.spentUsdTotal ?? res.costUsdTotal) || 0))
       const line = { ...res, repeat: p.repeat, order: p.order, attempt, excluded: !!res.infra }
       results.push(line)
       onResult(line)
@@ -59,27 +71,33 @@ const round2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : x)
 // ── one run ──────────────────────────────────────────────────────────────────
 // Fresh copy at the parent → install → up to maxSessions sessions; after each, grade with the hidden
 // tests written in and then rolled back, so they are never present while an arm works.
-export async function runOne({ task, arm, repeat, src, workDir, session, maxSessions = MAX_SESSIONS, opts = {} }) {
+export async function runOne({ task, arm, repeat, src, workDir, session, maxSessions = MAX_SESSIONS, opts = {}, executor = (dir) => hostExecutor(dir) }) {
   const dir = task.kind === 'real' ? copyReal({ src, sha: task.source.parentSha, dest: workDir }) : copyFixture({ src, dest: workDir })
-  const baseSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir }).toString().trim()
-  const install = sh(task.install, dir, { timeoutMs: 20 * 60_000 })
-  if (!install.ok) return { task: task.id, arm, repeat, infra: `install failed (exit ${install.code})`, costUsd: 0, costUsdTotal: 0 }
+  const ex = await executor(dir)
+  try { return await runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, opts }) } finally { await ex.dispose() }
+}
+
+async function runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, opts }) {
+  const baseSha = ex.git(['rev-parse', 'HEAD'])
+  const install = ex.sh(task.install, { timeoutMs: 20 * 60_000 })
+  if (!install.ok) return { task: task.id, arm, repeat, infra: `install failed (exit ${install.code}): ${String(install.tail).slice(-300)}`, costUsd: 0, costUsdTotal: 0 }
   const hidden = hiddenContents(task, { src })
   const frozen = new Set(hidden.map((h) => sha256(h.buf)))
-  const hiddenPresent = () => hidden.some((h) => { try { return frozen.has(sha256(fs.readFileSync(path.join(dir, h.path)))) } catch { return false } })
+  const hiddenPresent = () => hidden.some((h) => { const b = ex.read(h.path); return !!b && frozen.has(sha256(b)) })
 
   const grades = []
-  let costTotal = 0; let msTotal = 0; let first = null; let presentDuring = false; const models = new Set(); let followUp = null
+  let costTotal = 0; let spentTotal = 0; let msTotal = 0; let first = null; let presentDuring = false; const models = new Set(); let followUp = null
   for (let s = 1; s <= maxSessions; s++) {
     if (hiddenPresent()) throw new Error('hidden tests present before a session; refusing to run')
-    const out = await session({ dir, task, arm, sessionNo: s, followUp, prompt: task.statement })
-    if (out.infra && s === 1) return { task: task.id, arm, repeat, infra: out.infra, costUsd: out.costUsd || 0, costUsdTotal: out.costUsd || 0 }
+    const out = await session({ dir, ex, task, arm, sessionNo: s, followUp, prompt: task.statement })
+    if (out.infra && s === 1) return { task: task.id, arm, repeat, infra: out.infra, costUsd: out.costUsd || 0, costUsdTotal: out.costUsd || 0, spentUsdTotal: spendOf(out) }
     presentDuring ||= hiddenPresent()
     costTotal += Number(out.costUsd) || 0
+    spentTotal += spendOf(out)
     msTotal += Number(out.ms) || 0
     for (const m of out.models || []) models.add(m)
-    const visible = visibleSignals(dir, task, opts)
-    const g = gradeWithRollback(dir, task, { src, baseSha, opts })
+    const visible = visibleSignals(ex, task, opts)
+    const g = gradeWithRollback(ex, task, { src, baseSha, opts })
     grades.push({ session: s, success: g.success, hiddenPassRate: g.hiddenPassRate, regressions: g.regressions, checksOk: g.checksOk, cutByBudget: !!out.cutByBudget })
     if (s === 1) first = { ...g, costUsd: Number(out.costUsd) || 0, ms: Number(out.ms) || 0, cutByBudget: !!out.cutByBudget, sessionId: out.sessionId || null, reportedUsd: out.reportedUsd ?? null }
     if (g.success || out.cutByBudget) break
@@ -90,7 +108,7 @@ export async function runOne({ task, arm, repeat, src, workDir, session, maxSess
     task: task.id, arm, repeat,
     success: first.success, successWithin3: last.success, sessions: grades.length,
     hiddenPassRate: first.hiddenPassRate, regressions: first.regressions, checksOk: first.checksOk,
-    costUsd: round6(first.costUsd), costUsdTotal: round6(costTotal), timeMs: first.ms, timeMsTotal: msTotal,
+    costUsd: round6(first.costUsd), costUsdTotal: round6(costTotal), spentUsdTotal: round6(spentTotal), timeMs: first.ms, timeMsTotal: msTotal,
     cutByBudget: grades.some((g) => g.cutByBudget), models: [...models].sort(),
     hiddenPresentDuringSession: presentDuring, grades, sessionId: first.sessionId, reportedUsd: first.reportedUsd,
   }
@@ -98,18 +116,18 @@ export async function runOne({ task, arm, repeat, src, workDir, session, maxSess
 const round6 = (x) => Math.round(x * 1e6) / 1e6
 
 // Grade in place, then put every touched file back exactly as the arm left it.
-function gradeWithRollback(dir, task, ctx) {
+function gradeWithRollback(ex, task, ctx) {
   const touched = [...new Set([...task.hiddenTests.map((h) => h.path), ...task.preTests])]
-  const saved = touched.map((p) => { const f = path.join(dir, p); return { f, buf: fs.existsSync(f) ? fs.readFileSync(f) : null } })
-  try { return grade(dir, task, ctx) } finally {
-    for (const { f, buf } of saved) { if (buf === null) fs.rmSync(f, { force: true }); else { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, buf) } }
+  const saved = touched.map((p) => ({ p, buf: ex.read(p) }))
+  try { return grade(ex, task, ctx) } finally {
+    for (const { p, buf } of saved) { if (buf === null) ex.rm(p); else ex.write(p, buf) }
   }
 }
 
 // Visible signals only: the repo's own pre-existing tests and checks, as the arm left them.
-function visibleSignals(dir, task, opts) {
-  const tests = runFiles(dir, task, task.preTests, opts).map((r) => ({ name: `test ${r.path}`, ...r }))
-  const checks = runChecks(dir, task, opts).map((r) => ({ name: r.name, ...r }))
+function visibleSignals(ex, task, opts) {
+  const tests = runFiles(ex, task, task.preTests, opts).map((r) => ({ name: `test ${r.path}`, ...r }))
+  const checks = runChecks(ex, task, opts).map((r) => ({ name: r.name, ...r }))
   return [...tests, ...checks]
 }
 export function followUpPrompt(visible) {
@@ -175,13 +193,25 @@ export function findTranscripts(configDir, sessionId) {
   return out
 }
 
+// Every transcript under a config dir that belongs to one run only (the container's fresh
+// CLAUDE_CONFIG_DIR): the main sessions and every subagent or Workflow agent, wherever it is filed.
+export function allTranscripts(configDir) {
+  const out = []
+  const projects = path.join(configDir, 'projects')
+  if (!fs.existsSync(projects)) return out
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.jsonl')) out.push(p) } }
+  walk(projects)
+  return out.sort()
+}
+
 // ── the claude command line ─────────────────────────────────────────────────
 export function claudeArgs({ arm, prompt, model, effort, maxUsd, pluginDirs = [], resume = null, followUp = null }) {
-  const isForge = arm === 'forge' || arm === 'forge-no-review'
+  assertArms([arm])
+  const isForge = arm === 'forge'
   let text
   if (followUp) text = followUp
   else if (!isForge) text = `${prompt}\n\n${BASELINE_INSTRUCTION}`
-  else text = `/forge:ship ${arm === 'forge-no-review' ? '--no-review ' : ''}${prompt}`
+  else text = `/forge:ship ${prompt}`
   const a = ['-p', text, '--model', model, '--effort', effort, '--permission-mode', 'bypassPermissions',
     '--setting-sources', 'project,local', '--max-budget-usd', String(Math.floor(maxUsd * 100) / 100), '--output-format', 'json']
   if (resume) a.push('--resume', resume)

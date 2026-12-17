@@ -16,6 +16,11 @@
 // - runner.mjs costFromTranscripts: per-message dedup removed: 1 failed, "R40: cost = transcript usage × pinned prices, ...".
 // - runner.mjs sessionOutcome: the reported-cost test dropped (`byFlag || byCost` -> `byFlag`): 1 failed, "R44: a session
 //   is cut by the budget when claude says so or when its reported cost reached the cap".
+// 2026-12-17 additions:
+// - runner.mjs spendOf -> transcript cost only: 1 failed, "R-II2b: the budget counts the larger of transcript cost and Claude-reported cost".
+// - runner.mjs runAll counting costUsdTotal instead of spentUsdTotal: 1 failed, same test.
+// - runner.mjs assertArms accepting any arm: 1 failed, "R-II2b: only the baseline and forge arms exist; ...".
+// - runner.mjs runOne without `await ex.dispose()`: 1 failed, "R-II2c: runOne runs every command through the injected executor, ...".
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

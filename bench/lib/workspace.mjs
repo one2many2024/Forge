@@ -26,7 +26,9 @@ export function assertOutsideRepos(dir, forbidden = []) {
 export function copyReal({ src, sha, dest }) {
   fs.rmSync(dest, { recursive: true, force: true })
   fs.mkdirSync(path.dirname(dest), { recursive: true })
-  git(path.dirname(dest), ['clone', '-q', '--no-checkout', '--no-hardlinks', src, dest])
+  // core.autocrlf=false: the copy is byte-exact with the commit, so it behaves the same when copied
+  // into a Linux container as on the host.
+  git(path.dirname(dest), ['clone', '-q', '-c', 'core.autocrlf=false', '--no-checkout', '--no-hardlinks', src, dest])
   git(dest, ['checkout', '-q', '-B', 'main', sha])
   git(dest, ['remote', 'remove', 'origin'])
   noRemote(dest)
@@ -38,6 +40,7 @@ export function copyFixture({ src, dest }) {
   fs.rmSync(dest, { recursive: true, force: true })
   fs.cpSync(src, dest, { recursive: true, filter: (p) => !/[\\/](node_modules|\.next)([\\/]|$)/.test(p) })
   git(dest, ['init', '-q', '-b', 'main'])
+  git(dest, ['config', 'core.autocrlf', 'false'])
   git(dest, ['add', '-A'])
   git(dest, ['-c', 'user.name=forge-bench', '-c', 'user.email=bench@localhost', 'commit', '-q', '-m', 'fixture base'])
   noRemote(dest)
@@ -71,36 +74,51 @@ export function hiddenContents(task, { src }) {
   })
 }
 
-export function writeFiles(dir, files) {
-  for (const f of files) {
-    const p = path.join(dir, f.path)
-    fs.mkdirSync(path.dirname(p), { recursive: true })
-    fs.writeFileSync(p, f.buf)
+// The executor interface (also implemented by bench/lib/container.mjs containerExecutor): every
+// command and file operation of a run goes through it, so the same grading code runs on the host
+// (tests) or inside a container (the benchmark).
+//   sh(cmd, { timeoutMs }) -> { ok, code, timedOut, ms, tail }; read(rel) -> Buffer | null;
+//   write(rel, buf); rm(rel); git(args) -> stdout; dispose()
+export function hostExecutor(dir, { env = cleanEnv() } = {}) {
+  const at = (rel) => path.join(dir, rel)
+  return {
+    kind: 'host',
+    dir,
+    sh: (cmd, { timeoutMs } = {}) => sh(cmd, dir, { env, ...(timeoutMs ? { timeoutMs } : {}) }),
+    read: (rel) => { try { return fs.readFileSync(at(rel)) } catch { return null } },
+    write: (rel, buf) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), buf) },
+    rm: (rel) => fs.rmSync(at(rel), { force: true }),
+    git: (args) => git(dir, args).toString().trim(),
+    dispose: () => {},
   }
+}
+
+export function writeFiles(ex, files) {
+  for (const f of files) ex.write(f.path, f.buf)
 }
 
 // Pre-existing tests back to their parent version (weakening a test does not count).
-export function restorePreTests(dir, task, baseSha) {
+export function restorePreTests(ex, task, baseSha) {
   for (const p of task.preTests) {
-    try { git(dir, ['checkout', baseSha, '--', p]) } catch { /* deleted at base is impossible: preTests exist at base */ }
+    try { ex.git(['checkout', baseSha, '--', p]) } catch { /* deleted at base is impossible: preTests exist at base */ }
   }
 }
 
-export function runFiles(dir, task, files, opts) {
-  return files.map((f) => ({ path: f, ...pick(sh(fileCmd(task.testCmd, f), dir, opts)) }))
+export function runFiles(ex, task, files, opts = {}) {
+  return files.map((f) => ({ path: f, ...pick(ex.sh(fileCmd(task.testCmd, f), opts)) }))
 }
-export function runChecks(dir, task, opts) {
-  return task.checks.map((c) => ({ name: c.name, ...pick(sh(c.cmd, dir, opts)) }))
+export function runChecks(ex, task, opts = {}) {
+  return task.checks.map((c) => ({ name: c.name, ...pick(ex.sh(c.cmd, opts)) }))
 }
 const pick = (r) => ({ ok: r.ok, code: r.code, timedOut: r.timedOut, ms: r.ms, tail: r.ok ? '' : r.tail.slice(-1500) })
 
 // grade(): hidden tests in, pre-existing tests restored, everything run. Pure decision in decide().
-export function grade(dir, task, { src, baseSha, opts }) {
-  restorePreTests(dir, task, baseSha)
-  writeFiles(dir, hiddenContents(task, { src }))
-  const hidden = runFiles(dir, task, task.hiddenTests.map((h) => h.path), opts)
-  const pre = runFiles(dir, task, task.preTests, opts)
-  const checks = runChecks(dir, task, opts)
+export function grade(ex, task, { src, baseSha, opts }) {
+  restorePreTests(ex, task, baseSha)
+  writeFiles(ex, hiddenContents(task, { src }))
+  const hidden = runFiles(ex, task, task.hiddenTests.map((h) => h.path), opts)
+  const pre = runFiles(ex, task, task.preTests, opts)
+  const checks = runChecks(ex, task, opts)
   return { ...decide({ hidden, pre, checks }), hidden, pre, checks }
 }
 
