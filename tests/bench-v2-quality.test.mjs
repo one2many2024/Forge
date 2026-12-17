@@ -9,6 +9,7 @@
 // - quality.mjs diffStats counting test files as unrelated: 1 failed, "qualityOf measures edge tests, mutation and diff stats ...".
 // - quality.mjs runMutation without restoring the mutated file: 1 failed, same test.
 // - grader.mjs graderRequest sending the raw diff (not normalised): 1 failed, "the request is blind, pinned to the protocol model ...".
+// - grader.mjs pendingGrades not skipping graded runs: 1 failed, "runs that already have a good grade are skipped unless --regrade ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sastDelta, mutantsFor, mutationScore, diffStats, addedLines } from '../bench/lib/quality.mjs'

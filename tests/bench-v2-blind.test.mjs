@@ -11,6 +11,7 @@
 // - blind.mjs scrub without the R/F id rule: 1 failed, "after normalisation neither arm's diff contains any arm-identifying marker".
 // - blind.mjs scrub without the tool-name rule: survived at first (the fixtures' remaining code had no tool name); the synthetic diff gained a line naming the tools, and the mutation then failed "commit messages, branch names, ... never survive".
 // - blind.mjs normaliseDiff without the graded-path filter: 1 failed, "only code reaches the grader ...".
+// - blind.mjs replacing R/F ids with an 'ID' placeholder: 1 failed, "scrubbing removes markers without leaving placeholders behind".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

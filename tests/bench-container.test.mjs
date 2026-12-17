@@ -16,6 +16,7 @@
 // - container.mjs egressVerdict deny check disabled: 1 failed, "R-II2c: egressVerdict fails unless every deny probe failed ...".
 // - container.mjs authProbeArgs calling /v1/messages: 1 failed, "R-II2c: the zero-spend key check passes the key by name ...".
 // - container.mjs authProbeArgs with the key value in -e: 1 failed, same test. (This test was added with the check, not before it.)
+// - container.mjs authProbeArgs expanding the key into curl's -H again (2026-12-17 review finding): 1 failed, "R-II2c: the zero-spend key check ...".
 // Disclosed test change (2026-12-17, protocol v2): the docker client env takes the key from
 // FORGE_BENCH_ANTHROPIC_API_KEY with `withKey: 'arm'` (it was ANTHROPIC_API_KEY with `withKey: true`);
 // the same assertions are made about the new source, and a bare `true` is now refused.

@@ -16,6 +16,8 @@
 // - README given the v1 preliminary label: 1 failed, "README, CHANGELOG and the directory checklist carry no 2026-12-17 figures".
 // - CHANGELOG 0.10.0 entry given a dollar figure: 1 failed, same test.
 // - docs/benchmark-summary.json created: 1 failed, "no published summary exists, so the Value block shows its no-data state".
+// - analyze.mjs merging failed grade lines as graded: 1 failed, "a failed grade line never counts as graded ...".
+// - analyze.mjs measurementErrors fixed at 0: 1 failed, "a run whose measurement failed after its session blocks publishing ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

@@ -14,6 +14,8 @@
 // - runner.mjs runAll handing each run Math.min(remaining, 4): 1 failed, "no per-run cap — each run is handed the whole remaining ceiling".
 // - run.mjs --run-cap-usd refusal disabled: 1 failed, "run.mjs has no per-run cap option and refuses the old one".
 // - completion.mjs runStatus treating every arm as the baseline (no Workflow check): 1 failed, "exit status and the session result are not evidence ...".
+// - runner.mjs runAll partial only on skipped runs: 1 failed, "a run cut by the ceiling marks the results partial ...".
+// - runner.mjs quality-hook failure rethrown: 1 failed, "a failure after a completed session is recorded on the run ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
