@@ -14,6 +14,8 @@
 // - container.mjs dockerClientEnv passing every variable through: 1 failed, "R-II2c: the docker client env is an allowlist; ...".
 // - container.mjs safeRel without the '..' checks: 2 failed, "R-II2c: file paths handed to the container are relative ..." and the executor test.
 // - container.mjs egressVerdict deny check disabled: 1 failed, "R-II2c: egressVerdict fails unless every deny probe failed ...".
+// - container.mjs authProbeArgs calling /v1/messages: 1 failed, "R-II2c: the zero-spend key check passes the key by name ...".
+// - container.mjs authProbeArgs with the key value in -e: 1 failed, same test. (This test was added with the check, not before it.)
 // Disclosed test fixes after the RED commit (test bugs, no assertion weakened): the CONNECT helper now also reads the
 // bytes that arrive with the 200 (`head`), and the "deny probes avoid allowed hosts" check applies to probes through the
 // proxy only; a new assertion requires a DIRECT probe to the registry to fail as well.
@@ -24,7 +26,7 @@ import net from 'node:net'
 import { isAllowed, createProxy, DEFAULT_ALLOW } from '../bench/container/egress-proxy.mjs'
 import {
   NET, PROXY, KEY_NAME, WORK, OUT, containerEnv, networkCreateArgs, proxyRunArgs, runnerRunArgs, shExecArgs,
-  sessionExecArgs, dockerClientEnv, safeRel, containerExecutor, EGRESS_PROBES, egressProbeArgs, egressVerdict,
+  sessionExecArgs, dockerClientEnv, safeRel, containerExecutor, EGRESS_PROBES, egressProbeArgs, egressVerdict, authProbeArgs,
 } from '../bench/lib/container.mjs'
 
 const SECRETISH = /(API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|^GH_|^GITHUB_|^AWS_|^ANTHROPIC)/i
@@ -197,4 +199,13 @@ test('R-II2c: egressVerdict fails unless every deny probe failed and every allow
   const blocked = ok.map((r) => (r.expect === 'allow' ? { ...r, exit: 56, http: '403' } : r))
   assert.equal(egressVerdict(blocked).ok, false)
   assert.equal(egressVerdict([]).ok, false, 'no probes is not a pass')
+})
+
+test('R-II2c: the zero-spend key check passes the key by name and only lists models', () => {
+  const a = authProbeArgs('fb-auth')
+  assert.equal(a[a.indexOf(KEY_NAME) - 1], '-e')
+  assert.ok(!a.some((x) => x.startsWith(`${KEY_NAME}=`) || /sk-ant/.test(x)), 'no key value on the command line')
+  const script = a[a.length - 1]
+  assert.match(script, /\/v1\/models/)
+  assert.doesNotMatch(script, /\/v1\/messages|\/v1\/complete/, 'no request that spends tokens')
 })

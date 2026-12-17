@@ -27,7 +27,7 @@ import { assertOutsideRepos } from './lib/workspace.mjs'
 import { planRuns, runAll, runOne, claudeArgs, sessionEnv, findTranscripts, allTranscripts, costFromTranscripts, sessionOutcome, assertArms, spendOf } from './lib/runner.mjs'
 import { protocolHashOf } from './lib/protocol.mjs'
 import { sessionExecArgs, dockerClientEnv, PROFILE } from './lib/container.mjs'
-import { buildImage, setupNetwork, teardownNetwork, egressCheck, proxyLog, startRun, PLUGIN_DIRS_IN_IMAGE } from './lib/container-infra.mjs'
+import { buildImage, setupNetwork, teardownNetwork, egressCheck, authCheck, proxyLog, startRun, PLUGIN_DIRS_IN_IMAGE } from './lib/container-infra.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FORGE_ROOT = path.resolve(HERE, '..')
@@ -95,7 +95,10 @@ if (execMode === 'container') {
     console.log(`[bench] egress check passed (${img.image}, Claude Code ${img.claudeCodeVersion}); --egress-check-only: stopping before any session`)
     process.exit(0)
   }
-  infra = { ...img, egress }
+  const auth = authCheck({ image: img.image, outDir: path.join(workRoot, 'auth-probe-out') })
+  console.log(`[bench] API key check through the proxy (no tokens): HTTP ${auth.http}`)
+  if (!auth.ok) { fs.writeFileSync(path.join(outDir, 'proxy.log'), proxyLog()); teardownNetwork(); die(`the API key did not authenticate (exit ${auth.exit}, HTTP ${auth.http}); nothing was run`) }
+  infra = { ...img, egress, auth: { ok: auth.ok, http: auth.http } }
 }
 const claudeCodeVersion = infra ? infra.claudeCodeVersion : execFileSync('claude', ['--version'], { encoding: 'utf8' }).trim()
 const network = infra ? PROFILE : 'unrestricted (host): Windows, no per-process firewall rule configured'

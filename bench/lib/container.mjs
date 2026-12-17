@@ -140,3 +140,9 @@ export function egressVerdict(results) {
   for (const want of ['deny', 'allow']) if (!results.some((r) => r.expect === want)) failures.push(`no ${want} probe ran`)
   return { ok: failures.length === 0, failures }
 }
+
+// Zero-spend check that the key authenticates through the proxy: list models (no tokens used).
+// The key goes in by name; curl reads it from the container process's own environment.
+export function authProbeArgs(name) {
+  return execArgs({ name, passEnv: [KEY_NAME], argv: ['sh', '-c', 'curl -sS -o /dev/null -w "%{http_code}" --max-time 20 -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01" https://api.anthropic.com/v1/models'] })
+}

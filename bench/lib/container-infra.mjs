@@ -7,7 +7,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import {
   NET, PROXY, WORK, USER, FORGE_IN_IMAGE, BABYSITTER_IN_IMAGE, PROFILE, realDocker, networkCreateArgs, proxyRunArgs, proxyConnectArgs,
-  runnerRunArgs, execArgs, containerExecutor, EGRESS_PROBES, egressProbeArgs, egressVerdict,
+  runnerRunArgs, execArgs, containerExecutor, EGRESS_PROBES, egressProbeArgs, egressVerdict, authProbeArgs,
 } from './container.mjs'
 
 const must = (r, what) => {
@@ -58,6 +58,18 @@ export function egressCheck({ image, outDir }) {
       return { ...p, exit: r.status, http: String(r.stdout).trim() || null, stderr: String(r.stderr).trim().slice(-200) }
     })
     return { ...egressVerdict(results), results, profile: PROFILE, at: new Date().toISOString() }
+  } finally { realDocker(['rm', '-f', name]) }
+}
+
+// authCheck: the key authenticates against the API through the proxy (HTTP 200 on /v1/models).
+export function authCheck({ image, outDir }) {
+  const name = containerName('auth-probe')
+  realDocker(['rm', '-f', name])
+  fs.mkdirSync(outDir, { recursive: true })
+  must(realDocker(runnerRunArgs({ name, image, outDir })), 'start the auth probe container')
+  try {
+    const r = realDocker(authProbeArgs(name), { withKey: true, timeoutMs: 60_000 })
+    return { ok: r.status === 0 && String(r.stdout).trim() === '200', exit: r.status, http: String(r.stdout).trim() || null }
   } finally { realDocker(['rm', '-f', name]) }
 }
 
