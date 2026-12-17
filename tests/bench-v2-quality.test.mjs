@@ -83,3 +83,43 @@ test('v2 grader: output parsing keeps well-formed claims only; cost uses the pin
   const prices = { models: { [GRADER_MODEL]: { input: 8, cachedInput: 0.4, output: 40 } } }
   assert.equal(graderCostUsd({ input_tokens: 1_000_000, input_tokens_details: { cached_tokens: 500_000 }, output_tokens: 100_000 }, prices), 4 + 0.2 + 4)
 })
+
+test('v2 quality: qualityOf measures edge tests, mutation and diff stats on the tree the arm left (host executor)', async () => {
+  const { qualityOf } = await import('../bench/lib/quality.mjs')
+  const { hostExecutor } = await import('../bench/lib/workspace.mjs')
+  const fs = (await import('node:fs')).default
+  const os = (await import('node:os')).default
+  const path = (await import('node:path')).default
+  const { execFileSync } = await import('node:child_process')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-v2-q-'))
+  const g = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' }).toString().trim()
+  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'core.autocrlf', 'false')
+  fs.mkdirSync(path.join(dir, 'test'))
+  fs.writeFileSync(path.join(dir, 'add.js'), 'module.exports = (a, b) => a - b\n')
+  g('add', '.'); g('commit', '-qm', 'base'); const base = g('rev-parse', 'HEAD')
+  // The arm's work: a fix with a guard, a test of its own, run state and a doc.
+  fs.writeFileSync(path.join(dir, 'add.js'), 'module.exports = (a, b) => {\n  if (a === undefined || b === undefined) return NaN\n  return a + b\n}\n')
+  fs.writeFileSync(path.join(dir, 'test', 'mine.test.js'), "const assert = require('node:assert')\nconst add = require('../add.js')\nassert.equal(add(2, 3), 5)\n")
+  fs.mkdirSync(path.join(dir, '.a5c')); fs.writeFileSync(path.join(dir, '.a5c', 'state.json'), '{}\n')
+  fs.writeFileSync(path.join(dir, 'NOTES.md'), 'x\n')
+  const task = { testCmd: 'node {file}', hiddenTests: [{ path: 'test/hidden.test.js' }] }
+  const edges = [
+    { path: 'test/bench-edge-1.test.js', buf: Buffer.from("require('node:assert').ok(Number.isNaN(require('../add.js')(1)))\n") },
+    { path: 'test/bench-edge-2.test.js', buf: Buffer.from("require('node:assert').equal(require('../add.js')(-1, -1), -2)\n") },
+    { path: 'test/bench-edge-3.test.js', buf: Buffer.from("require('node:assert').equal(require('../add.js')(0.1, 0.2), 0.3)\n") },
+  ]
+  const ex = hostExecutor(dir)
+  const q = qualityOf(ex, { task, baseSha: base, edges, refFiles: ['add.js'], sast: () => ({ introduced: [{ file: 'add.js', ruleId: 'r', source: 's' }] }) })
+  assert.deepEqual(q.edgeResults.map((r) => r.ok), [true, true, false])
+  assert.equal(q.edgePassRate, 2 / 3)
+  assert.equal(q.securityIntroduced, 1)
+  assert.deepEqual(q.testFilesChanged, ['test/mine.test.js'])
+  assert.equal(q.unrelatedFiles, 0)
+  assert.equal(q.artifactFiles, 1)
+  assert.equal(q.docFiles, 1)
+  assert.ok(q.mutation.mutants >= 2, `mutants ${q.mutation.mutants}`)
+  assert.ok(q.mutationScore > 0 && q.mutationScore < 1, `score ${q.mutationScore}: add(2,3) kills '+', not the undefined guard`)
+  assert.equal(fs.readFileSync(path.join(dir, 'add.js'), 'utf8'), 'module.exports = (a, b) => {\n  if (a === undefined || b === undefined) return NaN\n  return a + b\n}\n', 'every mutant was restored')
+  for (const e of edges) assert.ok(!fs.existsSync(path.join(dir, e.path)), 'edge tests are removed again')
+  fs.rmSync(dir, { recursive: true, force: true })
+})

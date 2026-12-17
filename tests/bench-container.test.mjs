@@ -16,6 +16,9 @@
 // - container.mjs egressVerdict deny check disabled: 1 failed, "R-II2c: egressVerdict fails unless every deny probe failed ...".
 // - container.mjs authProbeArgs calling /v1/messages: 1 failed, "R-II2c: the zero-spend key check passes the key by name ...".
 // - container.mjs authProbeArgs with the key value in -e: 1 failed, same test. (This test was added with the check, not before it.)
+// Disclosed test change (2026-12-17, protocol v2): the docker client env takes the key from
+// FORGE_BENCH_ANTHROPIC_API_KEY with `withKey: 'arm'` (it was ANTHROPIC_API_KEY with `withKey: true`);
+// the same assertions are made about the new source, and a bare `true` is now refused.
 // Disclosed test fixes after the RED commit (test bugs, no assertion weakened): the CONNECT helper now also reads the
 // bytes that arrive with the 200 (`head`), and the "deny probes avoid allowed hosts" check applies to probes through the
 // proxy only; a new assertion requires a DIRECT probe to the registry to fail as well.
@@ -117,15 +120,15 @@ test('R-II2c: the API key reaches the claude session only, by name (its value ne
 })
 
 test('R-II2c: the docker client env is an allowlist; the key is added only for a session', () => {
-  const src = { PATH: 'p', USERPROFILE: 'u', DOCKER_HOST: 'npipe://x', GITHUB_TOKEN: 'g', GH_TOKEN: 'g', OPENAI_API_KEY: 'o', ANTHROPIC_API_KEY: 'k', RANDOM_VAR: 'r' }
+  const src = { PATH: 'p', USERPROFILE: 'u', DOCKER_HOST: 'npipe://x', GITHUB_TOKEN: 'g', GH_TOKEN: 'g', OPENAI_API_KEY: 'o', ANTHROPIC_API_KEY: 'host', FORGE_BENCH_ANTHROPIC_API_KEY: 'k', RANDOM_VAR: 'r' }
   const plain = dockerClientEnv(src)
   assert.equal(plain.PATH, 'p'); assert.equal(plain.DOCKER_HOST, 'npipe://x')
-  for (const k of ['GITHUB_TOKEN', 'GH_TOKEN', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'RANDOM_VAR']) assert.equal(plain[k], undefined, k)
-  const withKey = dockerClientEnv(src, { withKey: true })
+  for (const k of ['GITHUB_TOKEN', 'GH_TOKEN', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'FORGE_BENCH_ANTHROPIC_API_KEY', 'RANDOM_VAR']) assert.equal(plain[k], undefined, k)
+  const withKey = dockerClientEnv(src, { withKey: 'arm' })
   assert.equal(withKey.ANTHROPIC_API_KEY, 'k')
   assert.equal(withKey.GITHUB_TOKEN, undefined)
   assert.equal(withKey.OPENAI_API_KEY, undefined)
-  assert.throws(() => dockerClientEnv({ PATH: 'p' }, { withKey: true }), /ANTHROPIC_API_KEY/, 'a session without a key is refused, not run on some other login')
+  assert.throws(() => dockerClientEnv({ PATH: 'p', ANTHROPIC_API_KEY: 'host' }, { withKey: 'arm' }), /FORGE_BENCH_ANTHROPIC_API_KEY/, 'a session without the benchmark key is refused, not run on some other key')
 })
 
 test('R-II2c: file paths handed to the container are relative and cannot climb out of the work dir', () => {

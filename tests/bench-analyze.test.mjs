@@ -1,5 +1,12 @@
-// WS-II2 (0.10.0) — bench/analyze.mjs and bench/lib/stats.mjs: pure analysis of runs.jsonl.
-// No network, no model calls. Names start with the requirement id so evidence.json can select them.
+// WS-II2 (0.10.0) — the protocol v1 analyser (bench/v1/analyze.mjs, superseded; it was bench/analyze.mjs)
+// and bench/lib/stats.mjs. No network, no model calls. Names start with the requirement id so
+// evidence.json can select them.
+//
+// Disclosed test changes (2026-12-17, protocol v2): the v1 analyser moved to bench/v1/analyze.mjs and no
+// longer writes to docs/ (v1 results are superseded and not a measure of Forge). The imports point at
+// it; "R45" now expects its "nothing is written to docs/" message instead of the pilot message (the
+// assertion that docs/ stays empty is unchanged); "R-II2d: a preliminary run is published to docs/"
+// became "is written to the results dir and never to docs/" (the label and amendment checks are kept).
 //
 // @mutation-verified (2026-12-16, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
 // - analyze.mjs: removed the assertProtocol() call in analyze(): 2 failed, "R53: analyze rejects a protocol-hash
@@ -25,10 +32,10 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { mulberry32, bootstrapCI } from '../bench/lib/stats.mjs'
-import { analyze, renderMarkdown, protocolHashOf, assertProtocol, costPerSuccess } from '../bench/analyze.mjs'
+import { analyze, renderMarkdown, protocolHashOf, assertProtocol, costPerSuccess } from '../bench/v1/analyze.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const ANALYZE = path.join(ROOT, 'bench', 'analyze.mjs')
+const ANALYZE = path.join(ROOT, 'bench', 'v1', 'analyze.mjs')
 const HASH = 'a'.repeat(64)
 
 // run(task, arm, over): one runs.jsonl line
@@ -162,7 +169,7 @@ test('R45: pilot or partial results never reach docs/ — the CLI refuses to pub
     fs.writeFileSync(path.join(res, 'runs.jsonl'), FOUR.map((r) => JSON.stringify({ ...r, protocolHash: h, pilot: true })).join('\n') + '\n')
     const docs = path.join(tmp, 'docs')
     const out = execFileSync(process.execPath, [ANALYZE, '--results', res, '--protocol', proto, '--docs-dir', docs, '--resamples', '200'], { encoding: 'utf8' })
-    assert.match(out, /pilot/i)
+    assert.match(out, /nothing is written to docs\//i)
     assert.ok(!fs.existsSync(path.join(docs, 'benchmark-summary.json')), 'no published summary from a pilot')
     assert.ok(fs.existsSync(path.join(res, 'summary.json')), 'the pilot still gets its own summary')
     assert.equal(JSON.parse(fs.readFileSync(path.join(res, 'summary.json'), 'utf8')).pilot, true)
@@ -181,7 +188,7 @@ const TEN = Array.from({ length: 10 }, (_, i) => `t${i}`).flatMap((t, i) => [
 ])
 
 test('R-II2d: the amendment hash is checked like the protocol hash', async () => {
-  const { assertAmendment } = await import('../bench/analyze.mjs')
+  const { assertAmendment } = await import('../bench/v1/analyze.mjs')
   assert.doesNotThrow(() => analyze(TEN, { protocolHash: HASH, amendmentHash: AMEND, resamples: 200 }))
   assert.throws(() => analyze(TEN, { protocolHash: HASH, amendmentHash: 'e'.repeat(64), resamples: 200 }), /amendment hash mismatch/)
   assert.throws(() => analyze(TEN, { protocolHash: HASH, resamples: 200 }), /amendment/, 'lines that carry an amendment need it to be given')
@@ -189,7 +196,7 @@ test('R-II2d: the amendment hash is checked like the protocol hash', async () =>
 })
 
 test('R-II2d: fewer than 30 tasks or fewer than 3 repeats is labelled "Preliminary: n=<tasks>, <repeats> repeat(s)"', async () => {
-  const { preliminaryLabel } = await import('../bench/analyze.mjs')
+  const { preliminaryLabel } = await import('../bench/v1/analyze.mjs')
   const s = analyze(TEN, { protocolHash: HASH, amendmentHash: AMEND, resamples: 200 })
   assert.equal(s.repeats, 1)
   assert.deepEqual(s.preliminary, { label: 'Preliminary: n=10, 1 repeat', short: 'preliminary, n=10' })
@@ -202,7 +209,7 @@ test('R-II2d: fewer than 30 tasks or fewer than 3 repeats is labelled "Prelimina
 })
 
 test('R-II2d: the headline says "no clear difference yet" whenever the first-run-success CI includes zero or is missing', async () => {
-  const { headline } = await import('../bench/analyze.mjs')
+  const { headline } = await import('../bench/v1/analyze.mjs')
   const mk = (diff, ci) => ({ overall: { nTasks: 10, rows: { firstRunSuccess: { without: 0.5, with: 0.5 + (diff ?? 0), diff, ci } } } })
   assert.match(headline(mk(0.2, [-0.1, 0.5])), /^First-run success: no clear difference yet/)
   assert.match(headline(mk(0.2, [0, 0.5])), /no clear difference yet/, 'an interval touching zero includes it')
@@ -230,7 +237,7 @@ test('R-II2d: every difference shows its CI, or says it cannot be computed', () 
   assert.match(line, /\(95% CI not computable\)/, 'a difference without an interval says so')
 })
 
-test('R-II2d: a preliminary (not pilot, not partial) run is published to docs/ with its label', () => {
+test('R-II2d: a preliminary v1 run is written, with its label, to the results dir and never to docs/', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-analyze-'))
   try {
     const proto = path.join(tmp, 'PROTOCOL.md'); fs.writeFileSync(proto, 'p\n')
@@ -243,10 +250,11 @@ test('R-II2d: a preliminary (not pilot, not partial) run is published to docs/ w
     try { execFileSync(process.execPath, [ANALYZE, '--results', res, '--protocol', proto, '--docs-dir', docs, '--resamples', '200'], { stdio: 'pipe' }) } catch (e) { code = e.status }
     assert.equal(code, 1, 'without --amendment the CLI refuses lines that carry one')
     execFileSync(process.execPath, [ANALYZE, '--results', res, '--protocol', proto, '--amendment', amend, '--docs-dir', docs, '--resamples', '200'], { stdio: 'pipe' })
-    const pub = JSON.parse(fs.readFileSync(path.join(docs, 'benchmark-summary.json'), 'utf8'))
+    const pub = JSON.parse(fs.readFileSync(path.join(res, 'summary.json'), 'utf8'))
     assert.equal(pub.preliminary.label, 'Preliminary: n=10, 1 repeat')
     assert.equal(pub.amendmentHash, protocolHashOf('a\n'))
-    assert.match(fs.readFileSync(path.join(docs, 'BENCHMARK.md'), 'utf8'), /Preliminary: n=10, 1 repeat/)
+    assert.match(fs.readFileSync(path.join(res, 'BENCHMARK.md'), 'utf8'), /Preliminary: n=10, 1 repeat/)
+    assert.ok(!fs.existsSync(docs), 'the superseded v1 analyser never writes to docs/')
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
 })
 
@@ -254,7 +262,7 @@ test('R-II2d: a preliminary (not pilot, not partial) run is published to docs/ w
 // analysis re-derives infrastructure status from the recorded session results (the same rule as the
 // fixed runner) and excludes them; runs.jsonl itself is never edited.
 test('R-II2g: runs whose recorded sessions show an API refusal are excluded as infrastructure, and listed', async () => {
-  const { reclassifyFromSessions } = await import('../bench/analyze.mjs')
+  const { reclassifyFromSessions } = await import('../bench/v1/analyze.mjs')
   const lines = [run('t1', 'forge', { runId: 'r1', success: false }), run('t1', 'baseline', { runId: 'r2', success: true }), run('t2', 'forge', { runId: 'r3' })]
   const sessions = {
     r1: [{ subtype: 'success', is_error: true, terminal_reason: 'api_error', result: 'API Error: 400 You have reached your specified API usage limits.' }],
