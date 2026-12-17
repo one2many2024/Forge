@@ -1,21 +1,22 @@
 #!/usr/bin/env node
-// analyze.mjs — pure analysis of bench/results/<date>/runs.jsonl (PROTOCOL §5, §9).
+// SUPERSEDED (2026-12-17): the protocol v1 analyser, kept so the v1 results under bench/results/ can
+// still be reproduced against bench/PROTOCOL-v1-superseded.md (see bench/SUPERSEDED.md). It never
+// writes to docs/: v1 results are not a measure of Forge. Protocol v2's analyser is bench/analyze.mjs.
 //
-//   node bench/analyze.mjs --results <dir> [--protocol bench/PROTOCOL.md] [--amendment <file>]
-//                          [--docs-dir docs] [--no-docs] [--resamples 10000] [--seed 20261216]
+//   node bench/v1/analyze.mjs --results <dir> [--protocol bench/PROTOCOL-v1-superseded.md] [--amendment <file>]
+//                             [--sessions <dir>] [--resamples 10000] [--seed 20261216]
 //
 // --amendment: a dated protocol amendment (e.g. bench/PROTOCOL-AMENDMENT-2026-12-17.md). Lines that
 // carry an amendmentHash are refused unless the amendment is given and its hash matches.
 //
-// Always writes <dir>/summary.json. Writes docs/benchmark-summary.json and docs/BENCHMARK.md only
-// for complete, non-pilot results: pilot or partial numbers are never published. Refuses (exit 1,
-// nothing written) when any line's protocolHash differs from the protocol file's hash.
+// Writes <dir>/summary.json and <dir>/BENCHMARK.md only. Refuses (exit 1, nothing written) when any
+// line's protocolHash differs from the protocol file's hash.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { bootstrapCI, mean, round } from './lib/stats.mjs'
-import { protocolHashOf } from './lib/protocol.mjs'
-import { sessionOutcome } from './lib/runner.mjs'
+import { bootstrapCI, mean, round } from '../lib/stats.mjs'
+import { protocolHashOf } from '../lib/protocol.mjs'
+import { sessionOutcome } from '../lib/runner.mjs'
 
 export const SEED = 20261216
 export const RESAMPLES = 10_000
@@ -227,8 +228,8 @@ function main(argv) {
   const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] ? argv[i + 1] : d }
   const here = path.dirname(fileURLToPath(import.meta.url))
   const dir = arg('--results', null)
-  if (!dir) { console.error('usage: analyze.mjs --results <dir> [--protocol <file>] [--docs-dir <dir>] [--no-docs]'); return 2 }
-  const protoFile = arg('--protocol', path.join(here, 'PROTOCOL.md'))
+  if (!dir) { console.error('usage: v1/analyze.mjs --results <dir> [--protocol <file>] [--amendment <file>] [--sessions <dir>]'); return 2 }
+  const protoFile = arg('--protocol', path.join(here, '..', 'PROTOCOL-v1-superseded.md'))
   const hash = protocolHashOf(fs.readFileSync(protoFile, 'utf8'))
   const amendFile = arg('--amendment', null)
   const amendmentHash = amendFile ? protocolHashOf(fs.readFileSync(amendFile, 'utf8')) : null
@@ -253,16 +254,7 @@ function main(argv) {
   if (sessDir) s = { ...s, reclassified }
   fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({ date, ...s }, null, 2) + '\n')
   fs.writeFileSync(path.join(dir, 'BENCHMARK.md'), renderMarkdown(s, { date }))
-  if (argv.includes('--no-docs')) { console.log(`[analyze] wrote ${dir}/summary.json`); return 0 }
-  if (s.pilot || s.partial) {
-    console.log(`[analyze] ${s.pilot ? 'pilot' : 'partial'} results: wrote ${dir}/summary.json only; nothing is published to docs/.`)
-    return 0
-  }
-  const docs = arg('--docs-dir', path.join(here, '..', 'docs'))
-  fs.mkdirSync(docs, { recursive: true })
-  fs.writeFileSync(path.join(docs, 'benchmark-summary.json'), JSON.stringify({ date, ...s }, null, 2) + '\n')
-  fs.writeFileSync(path.join(docs, 'BENCHMARK.md'), renderMarkdown(s, { date }))
-  console.log(`[analyze] wrote ${dir}/summary.json, ${docs}/benchmark-summary.json and ${docs}/BENCHMARK.md`)
+  console.log(`[analyze v1, superseded] wrote ${dir}/summary.json and ${dir}/BENCHMARK.md; nothing is written to docs/`)
   return 0
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)))
