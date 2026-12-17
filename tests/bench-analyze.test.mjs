@@ -163,3 +163,77 @@ test('R45: pilot or partial results never reach docs/ — the CLI refuses to pub
 // Pinned once from the implementation at seed 20261216 and 10,000 resamples; a change here means the
 // generator, the resampling or the percentile rule changed, and published CIs would change with it.
 const GOLDEN_CI = [0.25, 0.875]
+
+// ── owner decision 2026-12-17: the amendment hash, the preliminary label, and the headline rule ──
+const AMEND = 'd'.repeat(64)
+const TEN = Array.from({ length: 10 }, (_, i) => `t${i}`).flatMap((t, i) => [
+  run(t, 'baseline', { size: i < 5 ? 'S' : 'M', success: i % 2 === 0, amendmentHash: AMEND }),
+  run(t, 'forge', { size: i < 5 ? 'S' : 'M', success: i % 3 !== 1, amendmentHash: AMEND }),
+])
+
+test('R-II2d: the amendment hash is checked like the protocol hash', async () => {
+  const { assertAmendment } = await import('../bench/analyze.mjs')
+  assert.doesNotThrow(() => analyze(TEN, { protocolHash: HASH, amendmentHash: AMEND, resamples: 200 }))
+  assert.throws(() => analyze(TEN, { protocolHash: HASH, amendmentHash: 'e'.repeat(64), resamples: 200 }), /amendment hash mismatch/)
+  assert.throws(() => analyze(TEN, { protocolHash: HASH, resamples: 200 }), /amendment/, 'lines that carry an amendment need it to be given')
+  assert.throws(() => assertAmendment([run('t1', 'forge')], AMEND), /amendment hash missing/)
+})
+
+test('R-II2d: fewer than 30 tasks or fewer than 3 repeats is labelled "Preliminary: n=<tasks>, <repeats> repeat(s)"', async () => {
+  const { preliminaryLabel } = await import('../bench/analyze.mjs')
+  const s = analyze(TEN, { protocolHash: HASH, amendmentHash: AMEND, resamples: 200 })
+  assert.equal(s.repeats, 1)
+  assert.deepEqual(s.preliminary, { label: 'Preliminary: n=10, 1 repeat', short: 'preliminary, n=10' })
+  assert.equal(preliminaryLabel({ nTasks: 10, repeats: 2 }).label, 'Preliminary: n=10, 2 repeats')
+  assert.equal(preliminaryLabel({ nTasks: 30, repeats: 1 }).label, 'Preliminary: n=30, 1 repeat')
+  assert.equal(preliminaryLabel({ nTasks: 29, repeats: 3 }).label, 'Preliminary: n=29, 3 repeats')
+  assert.equal(preliminaryLabel({ nTasks: 30, repeats: 3 }), null, 'a full run is not labelled preliminary')
+  const md = renderMarkdown(s)
+  assert.match(md.split('\n').slice(0, 4).join('\n'), /\*\*Preliminary: n=10, 1 repeat\*\*/, 'the label is at the top')
+})
+
+test('R-II2d: the headline says "no clear difference yet" whenever the first-run-success CI includes zero or is missing', async () => {
+  const { headline } = await import('../bench/analyze.mjs')
+  const mk = (diff, ci) => ({ overall: { nTasks: 10, rows: { firstRunSuccess: { without: 0.5, with: 0.5 + (diff ?? 0), diff, ci } } } })
+  assert.match(headline(mk(0.2, [-0.1, 0.5])), /^First-run success: no clear difference yet/)
+  assert.match(headline(mk(0.2, [0, 0.5])), /no clear difference yet/, 'an interval touching zero includes it')
+  assert.match(headline(mk(-0.3, [-0.6, 0])), /no clear difference yet/)
+  assert.match(headline(mk(0.1, null)), /no clear difference yet/)
+  assert.match(headline(mk(null, null)), /no clear difference yet/)
+  assert.match(headline(mk(0.3, [0.1, 0.5])), /higher with Forge/)
+  assert.match(headline(mk(-0.3, [-0.5, -0.1])), /lower with Forge/)
+  assert.match(headline(mk(0.2, [-0.1, 0.5])), /95% CI -10 pp to \+50 pp/)
+  for (const h of [mk(0.3, [0.1, 0.5]), mk(0.2, [-0.1, 0.5]), mk(-0.3, [-0.5, -0.1])].map(headline)) assert.doesNotMatch(h, /forge is better|better with forge/i)
+  const md = renderMarkdown(analyze(TEN, { protocolHash: HASH, amendmentHash: AMEND, resamples: 200 }))
+  assert.match(md, /First-run success: (no clear difference yet|first-run success was (higher|lower) with Forge)/i)
+  assert.doesNotMatch(md, /forge is better/i)
+})
+
+test('R-II2d: every difference shows its CI, or says it cannot be computed', () => {
+  const s = analyze(TEN, { protocolHash: HASH, amendmentHash: AMEND, resamples: 200 })
+  const md = renderMarkdown(s)
+  for (const l of md.split('\n').filter((x) => /^\| (\*\*)?[A-Z]/.test(x) && !/^\| Metric/.test(x))) {
+    const diff = l.split('|')[4].trim()
+    if (diff !== '—') assert.match(diff, /\(.* to .*\)|\(95% CI not computable\)/, l)
+  }
+})
+
+test('R-II2d: a preliminary (not pilot, not partial) run is published to docs/ with its label', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-analyze-'))
+  try {
+    const proto = path.join(tmp, 'PROTOCOL.md'); fs.writeFileSync(proto, 'p\n')
+    const amend = path.join(tmp, 'AMEND.md'); fs.writeFileSync(amend, 'a\n')
+    const res = path.join(tmp, 'res'); fs.mkdirSync(res)
+    const lines = TEN.map((r) => ({ ...r, protocolHash: protocolHashOf('p\n'), amendmentHash: protocolHashOf('a\n') }))
+    fs.writeFileSync(path.join(res, 'runs.jsonl'), lines.map((r) => JSON.stringify(r)).join('\n') + '\n')
+    const docs = path.join(tmp, 'docs')
+    let code = 0
+    try { execFileSync(process.execPath, [ANALYZE, '--results', res, '--protocol', proto, '--docs-dir', docs, '--resamples', '200'], { stdio: 'pipe' }) } catch (e) { code = e.status }
+    assert.equal(code, 1, 'without --amendment the CLI refuses lines that carry one')
+    execFileSync(process.execPath, [ANALYZE, '--results', res, '--protocol', proto, '--amendment', amend, '--docs-dir', docs, '--resamples', '200'], { stdio: 'pipe' })
+    const pub = JSON.parse(fs.readFileSync(path.join(docs, 'benchmark-summary.json'), 'utf8'))
+    assert.equal(pub.preliminary.label, 'Preliminary: n=10, 1 repeat')
+    assert.equal(pub.amendmentHash, protocolHashOf('a\n'))
+    assert.match(fs.readFileSync(path.join(docs, 'BENCHMARK.md'), 'utf8'), /Preliminary: n=10, 1 repeat/)
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+})

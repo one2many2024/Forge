@@ -130,3 +130,29 @@ test('R46/R48: forge-summary prints the full block when the benchmark has this b
   assert.ok(measuredPart(lines).length > 1)
   assert.ok(expectedPart(lines).some((l) => /first-run success/.test(l)))
 })
+
+// ── owner decision 2026-12-17: preliminary numbers carry their label ─────────────────────────
+const prelim = (nTasks, ci = [0.1, 0.5]) => {
+  const b = bench(nTasks)
+  b.preliminary = { label: 'Preliminary: n=10, 1 repeat', short: 'preliminary, n=10' }
+  b.bySize.S.rows.firstRunSuccess = row(0.4, 0.7, 0.3, ci)
+  return b
+}
+
+test('R-II2e: preliminary benchmark numbers appear only with "preliminary, n=10" beside every one of them', () => {
+  const lines = valueBlock({ benchmark: prelim(5), changedSourceFiles: 1, measured: { costUsd: 2 } })
+  const exp = lines.slice(lines.findIndex((l) => /Expected compared to not using Forge/.test(l)))
+  assert.ok(exp.length > 1)
+  for (const l of exp) if (/\d/.test(l)) assert.match(l, /preliminary, n=10/, `no label: ${l}`)
+})
+
+test('R-II2e: under a preliminary benchmark a bucket with fewer than 5 tasks still shows no numbers', () => {
+  assert.deepEqual(valueBlock({ benchmark: prelim(4), changedSourceFiles: 1, measured: { costUsd: 2 } }), [`Value: ${NO_DATA}`])
+})
+
+test('R-II2e: the first-run success line says "no clear difference yet" when its CI includes zero', () => {
+  const lines = valueBlock({ benchmark: prelim(5, [-0.2, 0.5]), changedSourceFiles: 1, measured: {} })
+  assert.ok(lines.some((l) => /first-run success/.test(l) && /no clear difference yet/.test(l)))
+  const clear = valueBlock({ benchmark: prelim(5, [0.1, 0.5]), changedSourceFiles: 1, measured: {} })
+  assert.ok(!clear.some((l) => /no clear difference yet/.test(l)))
+})

@@ -261,3 +261,39 @@ test('R44: a session is cut by the budget when claude says so or when its report
   assert.match(sessionOutcome({ subtype: 'success', is_error: true, result: 'API Error: 529 overloaded' }, 4).infra, /^API error/)
   assert.equal(sessionOutcome({ subtype: 'success', total_cost_usd: 1 }, 4).infra, null)
 })
+
+// ── owner decision 2026-12-17: no ablation arm; budget counts what the key is billed; executor seam ──
+test('R-II2b: only the baseline and forge arms exist; the dropped ablation arm is refused', async () => {
+  const { assertArms, ARMS } = await import('../bench/lib/runner.mjs')
+  assert.deepEqual(ARMS, ['baseline', 'forge'])
+  assert.doesNotThrow(() => assertArms(['baseline', 'forge']))
+  assert.throws(() => assertArms(['baseline', 'forge-no-review']), /forge-no-review/)
+  assert.throws(() => claudeArgs({ arm: 'forge-no-review', prompt: 'x', model: 'm', effort: 'high', maxUsd: 1 }), /arm/)
+})
+
+test('R-II2b: the budget counts the larger of transcript cost and Claude-reported cost', async () => {
+  const { spendOf } = await import('../bench/lib/runner.mjs')
+  assert.equal(spendOf({ costUsd: 4.08, reportedUsd: 4.66 }), 4.66)
+  assert.equal(spendOf({ costUsd: 0.5, reportedUsd: 0.4 }), 0.5)
+  assert.equal(spendOf({ costUsd: 0.5, reportedUsd: null }), 0.5)
+  const plan = planRuns({ tasks: [task, { ...task, id: 'tiny-2' }], arms: ['baseline'], repeats: 1, seed: 1 })
+  const maxes = []
+  const out = await runAll({ plan, budgetUsd: 10, execRun: async (p, { maxUsd }) => { maxes.push(maxUsd); return { task: p.task.id, arm: p.arm, costUsd: 3, costUsdTotal: 3, spentUsdTotal: 4.5 } } })
+  assert.deepEqual(maxes, [10, 5.5], 'the second run gets what is left after the billed amount, not the transcript amount')
+  assert.equal(out.spentUsd, 9)
+})
+
+test('R-II2c: runOne runs every command through the injected executor, hands it to the session, and disposes it', async () => {
+  const { hostExecutor } = await import('../bench/lib/workspace.mjs')
+  let made = 0; let disposed = 0; let shCalls = 0; let sawEx = false
+  const executor = (dir) => { made++; const ex = hostExecutor(dir); return { ...ex, sh: (...a) => { shCalls++; return ex.sh(...a) }, dispose: () => { disposed++ } } }
+  const res = await runOne({ task, arm: 'baseline', repeat: 1, src, workDir: path.join(tmp, 'w-ex'), maxSessions: 1, executor,
+    session: async ({ dir, ex }) => { sawEx = !!(ex && ex.sh); fixAdd(dir); return { costUsd: 0.1, ms: 1, models: [] } } })
+  assert.equal(res.success, true)
+  assert.equal(made, 1); assert.equal(disposed, 1); assert.ok(sawEx)
+  assert.ok(shCalls >= 4, `install, hidden test, pre-existing test and the check all went through the executor (${shCalls})`)
+  let disposedOnError = 0
+  await assert.rejects(runOne({ task, arm: 'baseline', repeat: 1, src, workDir: path.join(tmp, 'w-ex2'), maxSessions: 1,
+    executor: (dir) => ({ ...hostExecutor(dir), dispose: () => { disposedOnError++ } }), session: async () => { throw new Error('boom') } }), /boom/)
+  assert.equal(disposedOnError, 1, 'the container is removed even when the run throws')
+})
