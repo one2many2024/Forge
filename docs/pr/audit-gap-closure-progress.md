@@ -8,7 +8,7 @@ Plan: [audit-gap-closure-plan.md](audit-gap-closure-plan.md) · Spec: [`.a5c/pro
 |---|---|---|---|---|---|---|
 | II1 | Proven findings | 0.9.0 | done | b8d5e55 (RED), 5895957, 66a0cd7, ef2c712, 409bc83, 6e5bb41, d26560c, 99832a0 (disclosed test changes), 3b2b72e, 74e965e (refactor, no prompt change), a4f30c3, f5d9499, ec66896 (feat), caebdc0 (docs), b9febf9, a67af75 (RED for review findings), aa21fd2, d4b89a1, f1139ac, 2688a3c, b6d2acb (fix), 02986c8 (test), 9059578 (ci), fa2de08, d5d7fe1 (docs), cdd4166 (mutation records), this ledger commit | `npm test` 1007: 1000 pass, 7 skipped (the two Playwright files, run by CI browser-qa), 0 fail; baseline 915. New: forge-prove 50, forge-auto-prove 23, forge-evidence-prove 10, build-prove 8, ci-workflow +1. 32 mutations recorded in `@mutation-verified` blocks, all caught (one control stays green) | See [II1 open items](#ii1-open-items) |
 | II3a | Comparison, babysitter prerequisite, directory checklist (P5) | 0.9.1 | done | 9ab7c72 (RED), e881886 (disclosed version pin), 56a1d11, 2e5b192 (docs), 317046b (mutation records), this finishing commit (checklist, CHANGELOG 0.9.1, versions, ledger) | `npm test` 1015: 1008 pass, 7 skipped (the two Playwright files, run by CI browser-qa), 0 fail. New: directory-readiness 8; 6 mutations recorded, all caught | See [II3a open items](#ii3a-open-items) |
-| II2 | Value benchmark + per-run Value block | 0.10.0 | done (preliminary results published; full run pending) | 4d3481f (protocol), c1ce6d5 (RED), e6a92d2, 918f07d, b11d3d7, e446f2c, 61ae750, a2aede1, 3e82fb3 (pilot), 8d0da75; after the owner's 2026-12-17 scope: 9e68272 (amendment, before any run), 1ac8826 (hono-5693 removed; disclosed test change), 27e3b92 (RED), fb0c8cf (containers + egress allowlist), c8c4a17 (preliminary rules), a281c3f (directory checklist), 8589ab6, 02de170 (zero-spend key check), 4884fa8 (RED), da9e92f (API refusals = infra), 1e10052, 81617ab (`docs(bench): publish results 2026-12-17`), this ledger commit | `npm test` 1092: 1085 pass, 7 skipped (the two Playwright files, run by CI browser-qa), 0 fail; baseline 1057. New: bench-select 6, bench-container 12, bench-publish 4, bench-run +4, bench-analyze +6, forge-summary-value +3. 33 new mutations recorded, all caught (one survived first and its test was strengthened). Spend: $33.31 of the $60 cap (pilot $13.69 not counted) | See [II2 open items](#ii2-open-items) |
+| II2 | Value benchmark + per-run Value block | 0.10.0 | stopped at the calibration breakpoint (protocol v2 pre-registered, harness built and tested; calibration not run: benchmark keys absent) | 4d3481f (protocol), c1ce6d5 (RED), e6a92d2, 918f07d, b11d3d7, e446f2c, 61ae750, a2aede1, 3e82fb3 (pilot), 8d0da75; after the owner's 2026-12-17 scope: 9e68272 (amendment, before any run), 1ac8826 (hono-5693 removed; disclosed test change), 27e3b92 (RED), fb0c8cf (containers + egress allowlist), c8c4a17 (preliminary rules), a281c3f (directory checklist), 8589ab6, 02de170 (zero-spend key check), 4884fa8 (RED), da9e92f (API refusals = infra), 1e10052, 81617ab (`docs(bench): publish results 2026-12-17`); **protocol v2 (owner instructions 2026-12-17, second round):** bff823f (v1 superseded), 175c3b8 (RED), cf057f4 (disclosed test changes), bda4131, 63adfdf, ff0a37d, 5482f15 (48 frozen edge tests), 39d417e (protocol v2, before any run), 8951bf6 (mutation records), b06b5cb (v1 figures withdrawn), 61b5787 (zero-spend egress check of both networks), d65c1f8 (RED for review findings), 8e5c781 (review fixes), f6305fc (mutation records), this ledger commit | `npm test` 1152: 1144 pass, 8 skipped (the two Playwright files, and the published-results check, which skips while nothing is published), 0 fail; baseline 1092. v2 tests: bench-v2-keys 7, bench-v2-runs 10, bench-v2-blind 7, bench-v2-proof 7, bench-v2-protocol 7, bench-v2-human 4, bench-v2-analyze 9, bench-v2-quality 9 (60); 51 mutations recorded, all caught (three survived first; their tests were strengthened). Review battery: one code-review lens on the v2 harness (1 HIGH, 4 MEDIUM, 3 LOW), all fixed test-first. v1: $33.31 of $60 (pilot $13.69); v2: $0 spent | See [II2 open items](#ii2-open-items) |
 | II3b | README benchmark sentence (after published results) | 0.10.1 | todo | | | |
 | Final | `npm test`, SKIPPED.md for absent suites, PR description | | todo | | | |
 
@@ -24,7 +24,56 @@ Checked 2026-12-13 against `origin/main` 0d28224.
 
 ## II2 open items
 
-**2026-12-17 (owner scope after the pilot): done.** Results: `docs/BENCHMARK.md`, **Preliminary: n=8, 1 repeat**;
+**2026-12-17, second round (owner: "quality of the result"): stopped at the calibration breakpoint.**
+Protocol v2 `bench/PROTOCOL.md`, SHA-256 **`317125bfe4a96fd3b3a5988ea98aeddbda315a275da9092b3bf1e233416c1509`**,
+committed in 39d417e before any v2 run; every v2 result line carries it as `protocolHash` with
+`protocolVersion: 2`. Frozen edge tests: `bench/edge/MANIFEST.json`, 48 tests, hash
+`0e0e857eaa102c5bb29cb9ba521a1ee8bc8df2d543ebfbb1da2b07cde10fdb71` (5482f15). No v2 run and no paid call:
+`FORGE_BENCH_ANTHROPIC_API_KEY` and `FORGE_BENCH_OPENAI_API_KEY` were not in the environment.
+
+- **Disclosed deviation (v1).** The 2026-12-17 run read its Anthropic key from AgenTeam's `.env.local`
+  (its log opens with `[env-local] loaded .env.local: 16 key(s) applied to the child env`), against the
+  standing rule that the benchmark uses a key set for it. That key then hit its account usage limit.
+  This is now prohibited by test: `tests/bench-v2-keys.test.mjs` fails if bench code references a
+  `.env.local`, a with-env-local helper, or reads a plain `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`; the
+  runner and grader read only the two `FORGE_BENCH_*` variables and refuse to start without them.
+- **Why v1's Forge runs never finished (root cause found).** Headless `claude -p` stops background
+  tasks 10 minutes after the last turn; each v1 session's stderr says so and names
+  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`. The Workflow state files record `status: "killed"`.
+  v2 sets that variable to 0 and decides completion from the Workflow state file (`status:
+  "completed"` and Forge's own result with `bench: true`); unfinished runs are never scored.
+- **Superseded:** protocol v1 (kept as `bench/PROTOCOL-v1-superseded.md`, hash 509ece83… unchanged),
+  the 2026-12-17 amendment (bytes and hash unchanged; note in `bench/SUPERSEDED.md`) with its $4
+  per-run cap, the pilot and the 2026-12-17 results (`runs.jsonl` unchanged; header notes on RUN.md and
+  PILOT.md). The v1 analyser is `bench/v1/analyze.mjs`; it reproduces the 2026-12-17 summary exactly and
+  never writes to docs/.
+- **No numbers published** until the owner has seen the calibration: `docs/BENCHMARK.md` is the
+  generated no-results page; `docs/benchmark-summary.json` is removed, so the Value block prints its
+  no-data line. README, CHANGELOG (0.10.0 describes the harness) and the directory checklist carry no
+  2026-12-17 figures.
+- **Choices made (stated in the protocol):** one session per run (no follow-ups); Forge's own ceilings
+  (MAX_AGENTS/MAX_BUDGET) count as a finished arc, recorded as `forgeCapped`; `.a5c/` run state is not an
+  unrelated file (counted as `artifactFiles`), but copies of Forge's scripts and tests written for them
+  are; mutation testing uses our own pinned operator set (not Stryker; one runner for mocha, vitest and
+  node:test repos), an arm with no added tests scores 0; static analysis is ESLint 9.39.5 +
+  eslint-plugin-security 4.2.1 + typescript-eslint 8.76.0 baked into the image.
+- **Observed in v1 diffs, worth a Forge issue:** Forge's Prove step leaves copies of its own scripts
+  (`scripts/forge-*.mjs`, `scripts/forge-scope.sh`) and tests of those scripts in the task repository;
+  in a real repository they would land in the PR. v2 counts them as unrelated files.
+- **Zero-spend checks done:** edge tests validated in the image with no network after install
+  (`bench/edge/VALIDATION.jsonl`: 48/48 pass on the reference, 44 fail on the base); egress re-checked
+  for both networks with `bench/grade.mjs --egress-check-only` (arms: non-allowed hosts and
+  api.openai.com refused; grader: only api.openai.com reachable). Containers and networks removed.
+- **Review findings fixed (8e5c781):** a failed grade line no longer counts as graded; a measurement
+  failure after a completed session is recorded on the run instead of re-running the paid session; a
+  ceiling-cut last run marks results partial; scrubbing removes markers instead of leaving placeholders;
+  grading skips runs already graded (`--regrade` is explicit and recorded) and counts earlier spend;
+  the arms' auth probe keeps the key off curl's argv.
+- **Next (owner):** set the two keys and run the calibration commands in the hand-over; then review its
+  results before any paired run.
+
+
+**2026-12-17 (owner scope after the pilot), SUPERSEDED by the second round above.** Results were `docs/BENCHMARK.md`, **Preliminary: n=8, 1 repeat** (withdrawn);
 run notes `bench/results/2026-12-17/RUN.md`. First-run success: no clear difference yet (CI includes zero).
 
 - **n=8, not 10.** The owner's API key hit its account usage limit during the run (HTTP 400, access back
