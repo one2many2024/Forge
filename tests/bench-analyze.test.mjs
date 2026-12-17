@@ -9,6 +9,8 @@
 // - analyze.mjs CLI: the pilot/partial guard replaced by `if (false)`: 1 failed, "R45: pilot or partial results never
 //   reach docs/ — the CLI refuses to publish them".
 // 2026-12-17 additions:
+// - analyze.mjs reclassifyFromSessions returning every line unchanged: 1 failed, "R-II2g: runs whose recorded sessions show an API refusal ...".
+// - analyze.mjs reclassifyFromSessions mutating the input line: 1 failed, same test ("the input lines are not mutated").
 // - analyze.mjs headline: an interval touching zero counted as excluding it (`<`/`>`): 1 failed, "R-II2d: the headline says "no clear difference yet" ...".
 // - analyze.mjs headline: a missing CI counted as a clear difference: 1 failed, same test.
 // - analyze.mjs: assertAmendment() call removed: 2 failed, "R-II2d: the amendment hash is checked like the protocol hash" and the CLI publish test.

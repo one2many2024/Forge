@@ -227,7 +227,10 @@ export function sessionOutcome(j, maxUsd, { margin = 0.02 } = {}) {
   const reported = Number(j && j.total_cost_usd)
   const byFlag = /budget/i.test(String((j && j.subtype) || '')) || /max.?budget/i.test(String((j && j.result) || ''))
   const byCost = Number.isFinite(reported) && Number.isFinite(maxUsd) && reported >= maxUsd * (1 - margin)
-  const apiDown = !!(j && j.is_error) && /overloaded|\b5\d\d\b|rate.?limit|ECONN|authentication/i.test(String(j.result || ''))
+  // The API refusing or failing is infrastructure (PROTOCOL §7), not a failed attempt: overload, 5xx,
+  // rate or account usage limits, auth, network, or Claude Code's own terminal_reason "api_error"
+  // (the 2026-12-17 run's usage-limit refusals were HTTP 400 and matched none of the others).
+  const apiDown = !!(j && j.is_error) && (j.terminal_reason === 'api_error' || /overloaded|\b5\d\d\b|rate.?limit|usage limit|ECONN|authentication/i.test(String(j.result || '')))
   return { cutByBudget: byFlag || byCost, infra: apiDown ? `API error: ${String(j.result).slice(0, 200)}` : null }
 }
 

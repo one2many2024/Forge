@@ -17,6 +17,7 @@
 // - runner.mjs sessionOutcome: the reported-cost test dropped (`byFlag || byCost` -> `byFlag`): 1 failed, "R44: a session
 //   is cut by the budget when claude says so or when its reported cost reached the cap".
 // 2026-12-17 additions:
+// - runner.mjs sessionOutcome without `terminal_reason === 'api_error'` and "usage limit": 1 failed, "R-II2g: an API refusal ... is an infrastructure failure".
 // - runner.mjs spendOf -> transcript cost only: 1 failed, "R-II2b: the budget counts the larger of transcript cost and Claude-reported cost".
 // - runner.mjs runAll counting costUsdTotal instead of spentUsdTotal: 1 failed, same test.
 // - runner.mjs assertArms accepting any arm: 1 failed, "R-II2b: only the baseline and forge arms exist; ...".
