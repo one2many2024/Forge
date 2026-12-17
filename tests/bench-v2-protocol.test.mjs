@@ -5,7 +5,12 @@
 // bench/edge/MANIFEST.json lists every file with its SHA-256, and the protocol states the hash of
 // that list. Changing, adding or removing an edge test after the freeze breaks these tests.
 //
-// @mutation-verified: see the block at the end of this header once recorded.
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - edge.mjs verifyEdgeFiles without the hash comparison: 1 failed, "changing, adding or dropping one edge test is detected".
+// - edge.mjs edgeHash without the file hashes: 1 failed, "the files match the manifest, and the protocol states the manifest hash".
+// - bench/edge/ufo-287/test/bench-edge-1.test.ts edited after the freeze: 1 failed, same test.
+// - egress-proxy.mjs DEFAULT_ALLOW with api.openai.com:443 added: 1 failed, "the OpenAI API is reachable only from the grader container ...".
+// - grader.mjs GRADER_MODEL changed to gpt-6.2-sol: 1 failed, "the primary metric is proven defects ..., graded blind by a pinned OpenAI model".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

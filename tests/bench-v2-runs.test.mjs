@@ -7,7 +7,13 @@
 // session and decides completion from Forge's own run state: the Workflow state file Claude Code
 // writes under <config>/projects/<proj>/<session>/workflows/<runId>.json. Exit codes are not evidence.
 //
-// @mutation-verified: see the block at the end of this header once recorded.
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - completion.mjs forgeCompletion without the not-completed check: 2 failed, "a Forge run completes only when ..." and "exit status and the session result are not evidence ...".
+// - container.mjs CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS removed: 1 failed, "the 10-minute background-task ceiling is switched off ...".
+// - completion.mjs isScored ignoring status: 1 failed, "unfinished runs are never scored ...".
+// - runner.mjs runAll handing each run Math.min(remaining, 4): 1 failed, "no per-run cap — each run is handed the whole remaining ceiling".
+// - run.mjs --run-cap-usd refusal disabled: 1 failed, "run.mjs has no per-run cap option and refuses the old one".
+// - completion.mjs runStatus treating every arm as the baseline (no Workflow check): 1 failed, "exit status and the session result are not evidence ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

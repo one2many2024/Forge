@@ -6,7 +6,16 @@
 // block prints its no-data line. analyze.mjs writes to docs/ only with --publish, and never for
 // calibration, partial or ungraded results.
 //
-// @mutation-verified: see the block at the end of this header once recorded.
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - analyze.mjs publish guard (calibration/partial/ungraded) removed: 1 failed, "calibration, partial or ungraded results never reach docs/ ...".
+// - analyze.mjs writing docs/ without --publish: 1 failed, same test.
+// - analyze.mjs assertProtocol without the version check: 1 failed, "paired per task, ... refuses another protocol's lines".
+// - docs/BENCHMARK.md with a v1 figure appended: 1 failed, "docs/BENCHMARK.md is exactly the generated no-results page, with no figures".
+// - analyze.mjs renderNoResults citing a v1 figure: 1 failed, same test.
+// - analyze.mjs without the provenDefects row: 2 failed, "the primary row is proven defects, first ..." and "paired per task ...".
+// - README given the v1 preliminary label: 1 failed, "README, CHANGELOG and the directory checklist carry no 2026-12-17 figures".
+// - CHANGELOG 0.10.0 entry given a dollar figure: 1 failed, same test.
+// - docs/benchmark-summary.json created: 1 failed, "no published summary exists, so the Value block shows its no-data state".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

@@ -6,7 +6,11 @@
 // carry what Forge leaves in a repository: .a5c/ run state, requirement tables, copies of its own
 // scripts (scripts/forge-*.mjs) and tests of those scripts, "FORGE-PROOF" markers.
 //
-// @mutation-verified: see the block at the end of this header once recorded.
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - blind.mjs classifyPath without the artifact and tooling rules: 1 failed, "only code reaches the grader ...".
+// - blind.mjs scrub without the R/F id rule: 1 failed, "after normalisation neither arm's diff contains any arm-identifying marker".
+// - blind.mjs scrub without the tool-name rule: survived at first (the fixtures' remaining code had no tool name); the synthetic diff gained a line naming the tools, and the mutation then failed "commit messages, branch names, ... never survive".
+// - blind.mjs normaliseDiff without the graded-path filter: 1 failed, "only code reaches the grader ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -73,6 +77,7 @@ test('v2 blind: commit messages, branch names, authors, trailers and index hashe
     ' export const a = 1',
     '+// branch feat/forge-titles, see /forge:ship run',
     '+export const b = 2 // Claude-Session: https://claude.ai/code/session_x',
+    "+export const label = 'made by Forge with babysitter (Claude), state in .a5c'",
     '',
   ].join('\n')
   const n = normaliseDiff(raw)

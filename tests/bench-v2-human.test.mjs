@@ -2,7 +2,11 @@
 // "which would you merge, and why". The owner's verdicts are their own, labelled metric and are never
 // pooled with the grader's.
 //
-// @mutation-verified: see the block at the end of this header once recorded.
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - human.mjs humanSummary counting 'both' as a Forge merge: survived at first (no 'both' verdict in the test); a 'both' verdict was added, then 1 failed, "verdicts are unblinded only in the summary ...".
+// - analyze.mjs rendering an owner line above the grader tables: survived at first (the check looked only between Overall and the owner's section); the check now covers everything before that section, then 1 failed, "verdicts never change a grader metric ...".
+// - human.mjs exportPairs always putting Forge on side A: 1 failed, "the export is 5 pairs, blinded ...".
+// - analyze.mjs attaching the verdicts to the overall table: 1 failed, "verdicts never change a grader metric ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { exportPairs, recordVerdict, humanSummary, HUMAN_QUESTION } from '../bench/lib/human.mjs'
@@ -40,11 +44,12 @@ test('v2 human: a verdict is A, B, both or neither with a reason; anything else 
 })
 
 test('v2 human: verdicts are unblinded only in the summary, as their own counts', () => {
-  const key = { p1: { A: 'forge', B: 'baseline' }, p2: { A: 'baseline', B: 'forge' }, p3: { A: 'forge', B: 'baseline' } }
+  const key = { p1: { A: 'forge', B: 'baseline' }, p2: { A: 'baseline', B: 'forge' }, p3: { A: 'forge', B: 'baseline' }, p4: { A: 'baseline', B: 'forge' } }
   let v = recordVerdict([], { pairId: 'p1', choice: 'A', why: 'x' })
   v = recordVerdict(v, { pairId: 'p2', choice: 'A', why: 'y' })
   v = recordVerdict(v, { pairId: 'p3', choice: 'neither', why: 'z' })
-  assert.deepEqual(humanSummary(v, key), { label: "Owner's verdicts (human, 3 pairs; a separate metric, never pooled with the grader)", pairs: 3, wouldMergeForge: 1, wouldMergeBaseline: 1, both: 0, neither: 1 })
+  v = recordVerdict(v, { pairId: 'p4', choice: 'both', why: 'w' })
+  assert.deepEqual(humanSummary(v, key), { label: "Owner's verdicts (human, 4 pairs; a separate metric, never pooled with the grader)", pairs: 4, wouldMergeForge: 1, wouldMergeBaseline: 1, both: 1, neither: 1 })
 })
 
 test('v2 human: verdicts never change a grader metric and are rendered in their own labelled section', () => {
@@ -60,5 +65,5 @@ test('v2 human: verdicts never change a grader metric and are rendered in their 
   const md = renderMarkdown(b)
   const at = md.indexOf("## Owner's verdicts (human)")
   assert.ok(at > md.indexOf('## Overall'), 'a section of its own, after the grader tables')
-  assert.doesNotMatch(md.slice(md.indexOf('## Overall'), at), /Owner|human/i, 'no verdict inside the grader tables')
+  assert.doesNotMatch(md.slice(0, at), /Owner|human|would merge/i, 'no verdict anywhere before its own section: not in the headline, not in the grader tables')
 })

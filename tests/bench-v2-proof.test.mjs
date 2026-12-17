@@ -6,7 +6,12 @@
 // that fails on the reference is rejected; so is one whose failure on the result is only a missing
 // module or export (the arm put the code somewhere else; that is not a defect in behaviour).
 //
-// @mutation-verified: see the block at the end of this header once recorded.
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - proof.mjs judgeClaim without the fails-on-the-reference rejection: 2 failed, "a 'proof' test that fails on the reference is rejected" and "proveClaims runs each test on both trees ...".
+// - proof.mjs structural check disabled: 1 failed, "a failure that is only a missing module or export ...".
+// - proof.mjs defectScore counting unproven claims: 1 failed, "an unproven claim gets zero weight ...".
+// - proof.mjs proveClaims without removing the proof files: 1 failed, "proveClaims runs each test on both trees ...".
+// - proof.mjs checkClaimShape without the existing-file check: 1 failed, "a claim must name a new test file ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

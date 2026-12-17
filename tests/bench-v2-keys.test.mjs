@@ -6,7 +6,12 @@
 // never from a plain ANTHROPIC_API_KEY / OPENAI_API_KEY in the host environment. Inside a container the
 // arms' key is exposed as ANTHROPIC_API_KEY (the name Claude Code expects), passed by name only.
 //
-// @mutation-verified: see the block at the end of this header once recorded.
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - keys.mjs keyEnvFor falling back to the plain in-container name (ANTHROPIC_API_KEY) on the host: 2 failed, "keyEnvFor maps ..." and "the docker client env takes the key from the benchmark variable only ...".
+// - keys.mjs missingKeys accepting a host ANTHROPIC_API_KEY: 3 failed, "missingKeys names exactly what is absent ...", the no-plain-key scan and "the runner refuses to start ...".
+// - run.mjs missing-key refusal disabled (`if (false) die(`): 1 failed, "the runner refuses to start, and names the variables ...".
+// - env.mjs given a comment about loading keys from a local env file: 1 failed, "no bench code references .env.local ...".
+// - container.mjs sessionExecArgs passing the grader key too: 1 failed, "keys go into containers by name only ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

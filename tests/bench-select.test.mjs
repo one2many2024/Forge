@@ -5,6 +5,8 @@
 // - select.mjs: the id sort replaced by .reverse(): 1 failed, "R-II2a: the drawn tasks in the amendment are exactly what the stated rule gives".
 // - select.mjs: failed tasks not skipped: 1 failed, "R-II2a: a drawn task that fails container validation is replaced ...".
 // - select.mjs: unvalidated tasks eligible: 1 failed, "R-II2a: only validated tasks are eligible, ...".
+// Disclosed test change (2026-12-17, protocol v2): the protocol the amendment amends is now kept as
+// bench/PROTOCOL-v1-superseded.md (an unchanged copy); the test reads that file. Same assertions.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -29,9 +31,9 @@ function amendmentDraw() {
 }
 
 test('R-II2a: the amendment pins the original protocol hash, which is unchanged', () => {
-  const proto = protocolHashOf(fs.readFileSync(path.join(BENCH, 'PROTOCOL.md'), 'utf8'))
+  const proto = protocolHashOf(fs.readFileSync(path.join(BENCH, 'PROTOCOL-v1-superseded.md'), 'utf8'))
   assert.ok(AMENDMENT.includes(proto), 'the amendment names the protocol hash it amends')
-  assert.equal(proto, '509ece8359cfb0eba1168192bfe51dca96265d6a6df67dc3d03ba4725c6956af', 'PROTOCOL.md itself is unchanged')
+  assert.equal(proto, '509ece8359cfb0eba1168192bfe51dca96265d6a6df67dc3d03ba4725c6956af', 'the v1 protocol it amends is unchanged')
 })
 
 test('R-II2a: the drawn tasks in the amendment are exactly what the stated rule gives (no hand-picking)', () => {

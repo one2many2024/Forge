@@ -2,7 +2,13 @@
 // security findings introduced (diff of findings, base vs result), mutation score of the tests an arm
 // added, unrelated files and diff size, and the blinded grader request.
 //
-// @mutation-verified: see the block at the end of this header once recorded.
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - quality.mjs sastDelta returning every result finding: 1 failed, "findings introduced = result minus base ...".
+// - quality.mjs mutantsFor without skipping comments and imports: 1 failed, "mutants only on lines the arm added ...".
+// - quality.mjs mutationScore with no tests added -> null: 1 failed, "score = killed / mutants; no tests added scores 0 ...".
+// - quality.mjs diffStats counting test files as unrelated: 1 failed, "qualityOf measures edge tests, mutation and diff stats ...".
+// - quality.mjs runMutation without restoring the mutated file: 1 failed, same test.
+// - grader.mjs graderRequest sending the raw diff (not normalised): 1 failed, "the request is blind, pinned to the protocol model ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sastDelta, mutantsFor, mutationScore, diffStats, addedLines } from '../bench/lib/quality.mjs'
