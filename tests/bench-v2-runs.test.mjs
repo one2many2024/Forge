@@ -134,3 +134,35 @@ test('v2 budget: run.mjs has no per-run cap option and refuses the old one', () 
   assert.equal(b.status, 2)
   assert.match(b.stderr, /--ceiling-usd/)
 })
+
+// Review findings (2026-12-17), test-first.
+test('v2 budget: a run cut by the ceiling marks the results partial, even when it was the last one', async () => {
+  const plan = [1, 2].map((i) => ({ task: { id: `t${i}` }, arm: 'forge', repeat: 1, order: 1 }))
+  const out = await runAll({ plan, budgetUsd: 10, execRun: async (p) => (p.task.id === 't2' ? { status: 'unfinished', cutByBudget: true, spentUsdTotal: 9 } : { status: 'completed', spentUsdTotal: 1 }) })
+  assert.equal(out.skipped, 0)
+  assert.equal(out.partial, true)
+  assert.ok(out.results.every((r) => r.partial === true))
+})
+
+test('v2 measurement: a failure after a completed session is recorded on the run, never turned into an infra re-run', async () => {
+  const { runOne } = await import('../bench/lib/runner.mjs')
+  const { execFileSync } = await import('node:child_process')
+  const crypto = (await import('node:crypto')).default
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-v2-meas-'))
+  const g = (...a) => execFileSync('git', a, { cwd: src, stdio: 'pipe' }).toString().trim()
+  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't')
+  fs.mkdirSync(path.join(src, 'test'))
+  fs.writeFileSync(path.join(src, 'a.js'), 'module.exports = 1\n'); g('add', '.'); g('commit', '-qm', 'p'); const parentSha = g('rev-parse', 'HEAD')
+  const hidden = "require('node:assert').equal(require('../a.js'), 1)\n"
+  fs.writeFileSync(path.join(src, 'test', 'h.test.js'), hidden); g('add', '.'); g('commit', '-qm', 'm'); const mergeSha = g('rev-parse', 'HEAD')
+  const task = { id: 'm1', kind: 'real', source: { parentSha, mergeSha }, install: 'node -e 0', testCmd: 'node {file}', checks: [], preTests: [],
+    hiddenTests: [{ path: 'test/h.test.js', sha256: crypto.createHash('sha256').update(hidden).digest('hex') }], statement: 's' }
+  const res = await runOne({ task, arm: 'forge', repeat: 1, src, workDir: path.join(src, '..', `${path.basename(src)}-w`), maxSessions: 1,
+    session: async () => ({ costUsd: 2, ms: 10, models: ['m'] }),
+    hooks: { status: () => ({ status: 'completed', reason: 'ok' }), quality: () => { throw new Error('static analysis failed: eslint crashed') } } })
+  assert.equal(res.status, 'completed')
+  assert.equal(res.infra, undefined, 'not an infrastructure failure: the paid session is kept, not re-run')
+  assert.match(res.measurementError, /static analysis failed/)
+  assert.equal(res.costUsdTotal, 2)
+  fs.rmSync(src, { recursive: true, force: true })
+})

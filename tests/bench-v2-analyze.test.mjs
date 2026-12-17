@@ -113,3 +113,30 @@ test('v2 publish: README, CHANGELOG and the directory checklist carry no 2026-12
   assert.match(entry, /harness/i)
   assert.doesNotMatch(entry, FIGURES, 'the 0.10.0 entry describes the harness, not results')
 })
+
+// Review findings (2026-12-17), test-first.
+test('v2 analyze: a failed grade line never counts as graded, so the result cannot be published', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-v2-an-'))
+  const docs = path.join(tmp, 'docs')
+  const runs = []
+  for (let i = 0; i < 5; i++) runs.push(line({ task: `t${i}`, arm: 'baseline', runId: `b${i}`, graded: undefined, provenDefects: undefined }), line({ task: `t${i}`, arm: 'forge', runId: `f${i}`, graded: undefined, provenDefects: undefined }))
+  fs.writeFileSync(path.join(tmp, 'runs.jsonl'), runs.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  const grades = runs.map((r) => ({ runId: r.runId, graded: true, provenDefects: 1, graderCostUsd: 0.5 }))
+  grades.push({ runId: 'f4', graded: false, error: 'grader call failed (HTTP 500)', graderCostUsd: 0 }) // a later failed re-grade
+  grades[0] = { runId: 'b0', graded: false, error: 'grader output is not JSON', graderCostUsd: 0.2 }
+  fs.writeFileSync(path.join(tmp, 'grades.jsonl'), grades.map((g) => JSON.stringify(g)).join('\n') + '\n')
+  const cli = (...a) => spawnSync(process.execPath, [path.join(ROOT, 'bench', 'analyze.mjs'), '--results', tmp, '--docs-dir', docs, '--resamples', '100', ...a], { encoding: 'utf8' })
+  const r = cli('--publish')
+  assert.notEqual(r.status, 0, 'refused')
+  assert.ok(!fs.existsSync(docs))
+  const s = JSON.parse(fs.readFileSync(path.join(tmp, 'summary.json'), 'utf8'))
+  assert.equal(s.ungraded, 1, 'b0 has only a failed grade; f4 keeps its earlier good grade')
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
+
+test('v2 analyze: a run whose measurement failed after its session blocks publishing and is counted', () => {
+  const runs = []
+  for (let i = 0; i < 5; i++) runs.push(line({ task: `t${i}`, arm: 'baseline' }), line({ task: `t${i}`, arm: 'forge', ...(i === 0 ? { measurementError: 'static analysis failed' } : {}) }))
+  const s = analyze(runs, { protocolHash: HASH, resamples: 100 })
+  assert.equal(s.measurementErrors, 1)
+})

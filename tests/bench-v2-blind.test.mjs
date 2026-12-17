@@ -94,3 +94,19 @@ test('v2 blind: normalisation is deterministic and order-independent (files sort
   assert.equal(normaliseDiff(d), normaliseDiff([...sections].reverse().join('')))
   assert.equal(normaliseDiff(d), normaliseDiff(normaliseDiff(d)))
 })
+
+// Review finding (2026-12-17), test-first: scrubbing must not leave a placeholder only one arm produces.
+test('v2 blind: scrubbing removes markers without leaving placeholders behind', () => {
+  const placeholders = /\b(tool|ID|branch|notes)\b/g
+  for (const pair of PAIRS) {
+    for (const f of pair) {
+      const raw = read(f)
+      const n = normaliseDiff(raw)
+      const kept = parseDiff(raw).filter((s) => ['source', 'test'].includes(classifyPath(s.path))).map((s) => s.text).join('')
+      assert.ok((n.match(placeholders) || []).length <= (kept.match(placeholders) || []).length, `${f}: placeholder tokens introduced`)
+    }
+  }
+  const n = normaliseDiff("diff --git a/t.test.ts b/t.test.ts\n--- a/t.test.ts\n+++ b/t.test.ts\n@@ -0,0 +1,2 @@\n+it('R3: keeps the hash', () => {})\n+// Forge F6 proof\n")
+  assert.match(n, /it\('keeps the hash'/)
+  assert.doesNotMatch(n, /\b(tool|ID)\b/)
+})

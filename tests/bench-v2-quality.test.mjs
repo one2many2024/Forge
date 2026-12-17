@@ -129,3 +129,12 @@ test('v2 quality: qualityOf measures edge tests, mutation and diff stats on the 
   for (const e of edges) assert.ok(!fs.existsSync(path.join(dir, e.path)), 'edge tests are removed again')
   fs.rmSync(dir, { recursive: true, force: true })
 })
+
+// Review finding (2026-12-17), test-first: grading again never re-buys a grade.
+test('v2 grader: runs that already have a good grade are skipped unless --regrade; earlier spend counts', async () => {
+  const { pendingGrades } = await import('../bench/lib/grader.mjs')
+  const runs = [{ runId: 'a' }, { runId: 'b' }, { runId: 'c' }]
+  const grades = [{ runId: 'a', graded: true, graderCostUsd: 1.5 }, { runId: 'b', graded: false, graderCostUsd: 0.25 }]
+  assert.deepEqual(pendingGrades(runs, grades), { runs: [{ runId: 'b' }, { runId: 'c' }], spentUsd: 1.75 })
+  assert.deepEqual(pendingGrades(runs, grades, { regrade: true }).runs.map((r) => r.runId), ['a', 'b', 'c'])
+})

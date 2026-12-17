@@ -211,4 +211,7 @@ test('R-II2c: the zero-spend key check passes the key by name and only lists mod
   const script = a[a.length - 1]
   assert.match(script, /\/v1\/models/)
   assert.doesNotMatch(script, /\/v1\/messages|\/v1\/complete/, 'no request that spends tokens')
+  // Review finding (2026-12-17): the key value must not reach curl's argv inside the container either.
+  assert.doesNotMatch(script, /-H "x-api-key: \$ANTHROPIC_API_KEY"/, 'no key expanded onto a command line')
+  assert.match(script, /--config -/, 'the header goes to curl on stdin')
 })
