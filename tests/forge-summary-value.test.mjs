@@ -12,6 +12,9 @@
 //   in the expected part — every line with a digit says benchmark or estimate".
 // - forge-value.mjs: the pilot/partial check removed: 1 failed, "R50: a published file without this size bucket, or a
 //   pilot file, gives no numbers either".
+// 2026-12-17 additions:
+// - forge-value.mjs: the "(benchmark, preliminary, n=10)" tag replaced by "(benchmark)": 1 failed, "R-II2e: preliminary benchmark numbers appear only with ...".
+// - forge-value.mjs: "; no clear difference yet" dropped: 1 failed, "R-II2e: the first-run success line says "no clear difference yet" ...".
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

@@ -9,6 +9,9 @@
 //     "(benchmark)" or "estimate" and is never presented as a measurement of this run.
 // No benchmark file, a pilot/partial file, or a bucket with fewer than MIN_TASKS tasks: ONE line,
 // `Value: No benchmark data for this task size yet`, and no numbers at all.
+// A preliminary benchmark (below the protocol's full scale; `preliminary.short` in the summary, e.g.
+// "preliminary, n=10") puts that label beside every number it contributes, and a first-run success
+// difference whose 95% CI includes zero says "no clear difference yet".
 
 export const NO_DATA = 'No benchmark data for this task size yet'
 export const MIN_TASKS = 5
@@ -45,21 +48,24 @@ function measuredLines(m) {
 }
 
 function expectedLines({ bucket, t }, benchmark) {
-  const L = [`  Expected compared to not using Forge (benchmark ${benchmark.date || 'undated'}, size ${bucket}, ${t.nTasks} tasks; not a measurement of this run):`]
+  const pre = benchmark.preliminary && benchmark.preliminary.short ? String(benchmark.preliminary.short) : null
+  const tag = pre ? `(benchmark, ${pre})` : '(benchmark)'
+  const L = [`  Expected compared to not using Forge (benchmark ${benchmark.date || 'undated'}${pre ? `, ${pre}` : ''}, size ${bucket}, ${t.nTasks} tasks; not a measurement of this run):`]
   const ci = (r, fmt) => (r.ci && has(r.ci[0]) && has(r.ci[1]) ? `, 95% CI ${fmt(r.ci[0])} to ${fmt(r.ci[1])}` : '')
   const s = t.rows.firstRunSuccess
   if (s && has(s.without) && has(s.with)) {
     const pp = (x) => `${x > 0 ? '+' : ''}${Math.round(x * 100)} pp`
-    L.push(`    first-run success ${pct(s.without)} without Forge · ${pct(s.with)} with Forge${has(s.diff) ? ` (difference ${pp(s.diff)}${ci(s, pp)})` : ''} (benchmark)`)
+    const unclear = !(s.ci && has(s.ci[0]) && has(s.ci[1])) || (s.ci[0] <= 0 && s.ci[1] >= 0)
+    L.push(`    first-run success ${pct(s.without)} without Forge · ${pct(s.with)} with Forge${has(s.diff) ? ` (difference ${pp(s.diff)}${ci(s, pp)}${unclear ? '; no clear difference yet' : ''})` : ''} ${tag}`)
   }
   const c = t.rows.costPerSuccess
   if (c) {
     const v = (x) => (has(x) ? usd(x) : '—')
     const sd = (x) => `${x < 0 ? '−' : '+'}${usd(x)}`
-    L.push(`    cost per successful task ${v(c.without)} without Forge · ${v(c.with)} with Forge${has(c.diff) ? ` (difference ${sd(c.diff)}${ci(c, sd)})` : ''} (benchmark)`)
+    L.push(`    cost per successful task ${v(c.without)} without Forge · ${v(c.with)} with Forge${has(c.diff) ? ` (difference ${sd(c.diff)}${ci(c, sd)})` : ''} ${tag}`)
   }
   const r = t.rows.costPerRun
-  if (r && has(r.diff) && r.diff !== 0) L.push(`    ≈ ${usd(r.diff)} ${r.diff > 0 ? 'more' : 'less'} than a plain session for a task this size (estimate, from the benchmark)`)
+  if (r && has(r.diff) && r.diff !== 0) L.push(`    ≈ ${usd(r.diff)} ${r.diff > 0 ? 'more' : 'less'} than a plain session for a task this size (estimate, from the benchmark${pre ? `, ${pre}` : ''})`)
   return L
 }
 

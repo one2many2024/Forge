@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // analyze.mjs — pure analysis of bench/results/<date>/runs.jsonl (PROTOCOL §5, §9).
 //
-//   node bench/analyze.mjs --results <dir> [--protocol bench/PROTOCOL.md] [--docs-dir docs]
-//                          [--no-docs] [--resamples 10000] [--seed 20261216]
+//   node bench/analyze.mjs --results <dir> [--protocol bench/PROTOCOL.md] [--amendment <file>]
+//                          [--docs-dir docs] [--no-docs] [--resamples 10000] [--seed 20261216]
+//
+// --amendment: a dated protocol amendment (e.g. bench/PROTOCOL-AMENDMENT-2026-12-17.md). Lines that
+// carry an amendmentHash are refused unless the amendment is given and its hash matches.
 //
 // Always writes <dir>/summary.json. Writes docs/benchmark-summary.json and docs/BENCHMARK.md only
 // for complete, non-pilot results: pilot or partial numbers are never published. Refuses (exit 1,
@@ -16,6 +19,10 @@ import { protocolHashOf } from './lib/protocol.mjs'
 export const SEED = 20261216
 export const RESAMPLES = 10_000
 export const MIN_TASKS = 5
+// A run below the protocol's full scale (>= 30 tasks, the default 3 repeats) is preliminary.
+export const FULL_TASKS = 30
+export const FULL_REPEATS = 3
+export const NO_CLEAR_DIFFERENCE = 'no clear difference yet'
 const WITHOUT = 'baseline'
 const WITH = 'forge'
 
@@ -26,6 +33,36 @@ export function assertProtocol(runs, hash) {
     if (!r.protocolHash) throw new Error(`protocol hash missing on a result line (${r.task}/${r.arm})`)
     if (r.protocolHash !== hash) throw new Error(`protocol hash mismatch: ${r.task}/${r.arm} has ${r.protocolHash.slice(0, 12)}…, the protocol is ${hash.slice(0, 12)}…`)
   }
+}
+
+export function assertAmendment(runs, hash) {
+  for (const r of runs) {
+    if (!hash) { if (r.amendmentHash) throw new Error(`result lines carry an amendment hash (${r.amendmentHash.slice(0, 12)}…): pass --amendment <file>`); continue }
+    if (!r.amendmentHash) throw new Error(`amendment hash missing on a result line (${r.task}/${r.arm})`)
+    if (r.amendmentHash !== hash) throw new Error(`amendment hash mismatch: ${r.task}/${r.arm} has ${r.amendmentHash.slice(0, 12)}…, the amendment is ${hash.slice(0, 12)}…`)
+  }
+}
+
+// preliminaryLabel({ nTasks, repeats }) -> { label, short } below full scale, else null.
+export function preliminaryLabel({ nTasks, repeats }) {
+  if (nTasks >= FULL_TASKS && repeats >= FULL_REPEATS) return null
+  return { label: `Preliminary: n=${nTasks}, ${repeats} repeat${repeats === 1 ? '' : 's'}`, short: `preliminary, n=${nTasks}` }
+}
+
+const ciIncludesZero = (ci) => !Array.isArray(ci) || !(Number.isFinite(ci[0]) && Number.isFinite(ci[1])) || (ci[0] <= 0 && ci[1] >= 0)
+
+// headline(summary) -> the one sentence about the primary metric. "no clear difference yet" whenever
+// the 95% CI of the first-run-success difference includes zero or is missing; otherwise higher or
+// lower with Forge, with the interval. Never "Forge is better".
+export function headline(s) {
+  const r = s.overall && s.overall.rows && s.overall.rows.firstRunSuccess
+  const n = s.overall ? s.overall.nTasks : 0
+  const pp = (x) => fmt('pct', x, true)
+  const detail = r && Number.isFinite(r.diff)
+    ? ` (difference ${pp(r.diff)}, ${Array.isArray(r.ci) && Number.isFinite(r.ci[0]) ? `95% CI ${pp(r.ci[0])} to ${pp(r.ci[1])}` : '95% CI not computable'}, ${n} tasks)`
+    : ` (${n} tasks)`
+  if (!r || !Number.isFinite(r.diff) || ciIncludesZero(r.ci)) return `First-run success: ${NO_CLEAR_DIFFERENCE}${detail}.`
+  return `First-run success: first-run success was ${r.diff > 0 ? 'higher' : 'lower'} with Forge${detail}.`
 }
 
 // Ratio metrics: total over runs / number of successful runs (null when there are none).
@@ -91,14 +128,19 @@ function groupRuns(runs) {
   return [...byTask.values()].filter((g) => g.without.length && g.with.length)
 }
 
-export function analyze(runs, { protocolHash, resamples = RESAMPLES, seed = SEED } = {}) {
+export function analyze(runs, { protocolHash, amendmentHash = null, resamples = RESAMPLES, seed = SEED } = {}) {
   assertProtocol(runs, protocolHash)
+  assertAmendment(runs, amendmentHash)
   const counted = runs.filter((r) => !r.excluded)
   const groups = groupRuns(counted)
   const opts = { resamples, seed }
   const by = (key, values) => Object.fromEntries(values.map((v) => [v, table(groups.filter((g) => g[key] === v), opts)]).filter(([, t]) => t.nTasks > 0))
+  const repeats = counted.length ? Math.max(...counted.map((r) => Number(r.repeat) || 1)) : 0
   return {
     protocolHash,
+    amendmentHash,
+    repeats,
+    preliminary: preliminaryLabel({ nTasks: groups.length, repeats }),
     seed,
     resamples,
     pilot: runs.some((r) => r.pilot),
@@ -139,14 +181,16 @@ function rows(t) {
   const L = ['| Metric | Without Forge | With Forge | Difference (95% CI) |', '|---|---|---|---|']
   for (const k of ROW_ORDER) {
     const r = t.rows[k]
-    const d = r.diff === null ? DASH : `${fmt(KIND[k], r.diff, true)}${r.ci ? ` (${fmt(KIND[k], r.ci[0], true)} to ${fmt(KIND[k], r.ci[1], true)})` : ''}`
+    const d = r.diff === null ? DASH : `${fmt(KIND[k], r.diff, true)}${r.ci ? ` (${fmt(KIND[k], r.ci[0], true)} to ${fmt(KIND[k], r.ci[1], true)})` : ' (95% CI not computable)'}`
     L.push(`| ${LABELS[k]} | ${fmt(KIND[k], r.without)} | ${fmt(KIND[k], r.with)} | ${d} |`)
   }
   return L.join('\n')
 }
 export function renderMarkdown(s, { date = null } = {}) {
   const L = ['# Forge value benchmark', '']
-  L.push(`Generated by \`bench/analyze.mjs\` from \`runs.jsonl\`${date ? ` (${date})` : ''}; never hand-edited. Protocol \`bench/PROTOCOL.md\`, SHA-256 \`${s.protocolHash}\`.`)
+  if (s.preliminary) L.push(`**${s.preliminary.label}** (below the protocol's full scale of ${FULL_TASKS} tasks × ${FULL_REPEATS} repeats). The confidence intervals are wide at this size; read them, not the point estimates.`, '')
+  L.push(headline(s), '')
+  L.push(`Generated by \`bench/analyze.mjs\` from \`runs.jsonl\`${date ? ` (${date})` : ''}; never hand-edited. Protocol \`bench/PROTOCOL.md\`, SHA-256 \`${s.protocolHash}\`${s.amendmentHash ? `; amendment ${s.amendment ? `\`${s.amendment}\`` : ''} SHA-256 \`${s.amendmentHash}\`` : ''}.`)
   L.push(`Models: ${s.models.join(', ') || DASH}. Runs counted: ${s.runs}; excluded (infrastructure): ${s.excluded}; stopped by the budget cap: ${s.stoppedByBudget}.`)
   L.push(`95% CIs: percentile bootstrap over tasks, ${s.resamples} resamples, seed ${s.seed}. Cost is transcript usage × the pinned \`bench/prices.json\`: an API list-price estimate, not a bill.`)
   if (s.pilot) L.push('', '**PILOT — not published results.**')
@@ -168,12 +212,15 @@ function main(argv) {
   if (!dir) { console.error('usage: analyze.mjs --results <dir> [--protocol <file>] [--docs-dir <dir>] [--no-docs]'); return 2 }
   const protoFile = arg('--protocol', path.join(here, 'PROTOCOL.md'))
   const hash = protocolHashOf(fs.readFileSync(protoFile, 'utf8'))
+  const amendFile = arg('--amendment', null)
+  const amendmentHash = amendFile ? protocolHashOf(fs.readFileSync(amendFile, 'utf8')) : null
   const runs = fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l))
   let s
-  try { s = analyze(runs, { protocolHash: hash, resamples: Number(arg('--resamples', RESAMPLES)), seed: Number(arg('--seed', SEED)) }) } catch (e) {
+  try { s = analyze(runs, { protocolHash: hash, amendmentHash, resamples: Number(arg('--resamples', RESAMPLES)), seed: Number(arg('--seed', SEED)) }) } catch (e) {
     console.error(`[analyze] ${e.message}`); return 1
   }
   const date = path.basename(path.resolve(dir))
+  if (amendFile) s = { ...s, amendment: `bench/${path.basename(amendFile)}` }
   fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({ date, ...s }, null, 2) + '\n')
   fs.writeFileSync(path.join(dir, 'BENCHMARK.md'), renderMarkdown(s, { date }))
   if (argv.includes('--no-docs')) { console.log(`[analyze] wrote ${dir}/summary.json`); return 0 }

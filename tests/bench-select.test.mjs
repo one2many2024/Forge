@@ -1,5 +1,10 @@
 // WS-II2 (0.10.0, owner decision 2026-12-17) — the pre-committed task selection for the preliminary
 // run (bench/lib/select.mjs) and the protocol amendment that records it. Pure: no network, no runs.
+//
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - select.mjs: the id sort replaced by .reverse(): 1 failed, "R-II2a: the drawn tasks in the amendment are exactly what the stated rule gives".
+// - select.mjs: failed tasks not skipped: 1 failed, "R-II2a: a drawn task that fails container validation is replaced ...".
+// - select.mjs: unvalidated tasks eligible: 1 failed, "R-II2a: only validated tasks are eligible, ...".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

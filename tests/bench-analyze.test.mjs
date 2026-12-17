@@ -8,6 +8,13 @@
 //   successes is null and renders as "—", never Infinity or NaN".
 // - analyze.mjs CLI: the pilot/partial guard replaced by `if (false)`: 1 failed, "R45: pilot or partial results never
 //   reach docs/ — the CLI refuses to publish them".
+// 2026-12-17 additions:
+// - analyze.mjs headline: an interval touching zero counted as excluding it (`<`/`>`): 1 failed, "R-II2d: the headline says "no clear difference yet" ...".
+// - analyze.mjs headline: a missing CI counted as a clear difference: 1 failed, same test.
+// - analyze.mjs: assertAmendment() call removed: 2 failed, "R-II2d: the amendment hash is checked like the protocol hash" and the CLI publish test.
+// - analyze.mjs preliminaryLabel ignoring repeats: 1 failed, "R-II2d: fewer than 30 tasks or fewer than 3 repeats is labelled ...".
+// - analyze.mjs rows: "(95% CI not computable)" dropped: survived at first (no row lacked a CI); the test then gained a row
+//   with ci null, and the mutation failed it: "R-II2d: every difference shows its CI, or says it cannot be computed".
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -216,6 +223,9 @@ test('R-II2d: every difference shows its CI, or says it cannot be computed', () 
     const diff = l.split('|')[4].trim()
     if (diff !== '—') assert.match(diff, /\(.* to .*\)|\(95% CI not computable\)/, l)
   }
+  const noCi = { ...s, overall: { ...s.overall, rows: { ...s.overall.rows, costPerRun: { ...s.overall.rows.costPerRun, ci: null } } } }
+  const line = renderMarkdown(noCi).split('\n').find((l) => l.startsWith('| Cost per run'))
+  assert.match(line, /\(95% CI not computable\)/, 'a difference without an interval says so')
 })
 
 test('R-II2d: a preliminary (not pilot, not partial) run is published to docs/ with its label', () => {
