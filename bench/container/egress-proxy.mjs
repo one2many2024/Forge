@@ -6,12 +6,16 @@
 // everything else with 403, without dialling the refused target. Plain-HTTP proxying is refused.
 // Every decision is logged as one JSON line on stdout.
 //
-//   node egress-proxy.mjs [--port 3128]
+//   node egress-proxy.mjs [--port 3128] [--allow host:port,host:port]
+//
+// Two instances run (PROTOCOL v2 §4): the arms' proxy with DEFAULT_ALLOW (registry + Anthropic API) and
+// the grader's with GRADER_ALLOW (OpenAI API only). The OpenAI host is never on an arm's allowlist.
 import http from 'node:http'
 import net from 'node:net'
 import { fileURLToPath } from 'node:url'
 
 export const DEFAULT_ALLOW = Object.freeze(['registry.npmjs.org:443', 'api.anthropic.com:443'])
+export const GRADER_ALLOW = Object.freeze(['api.openai.com:443'])
 
 // isAllowed('host:port', allow) -> exact, case-insensitive match on host and port.
 export function isAllowed(target, allow = DEFAULT_ALLOW) {
@@ -54,5 +58,7 @@ export function createProxy({ allow = DEFAULT_ALLOW, log = (e) => console.log(JS
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--port')
   const port = i > 0 ? Number(process.argv[i + 1]) : 3128
-  createProxy().listen(port, '0.0.0.0', () => console.log(JSON.stringify({ t: new Date().toISOString(), action: 'listening', port, allow: DEFAULT_ALLOW })))
+  const a = process.argv.indexOf('--allow')
+  const allow = a > 0 ? String(process.argv[a + 1]).split(',').filter(Boolean) : DEFAULT_ALLOW
+  createProxy({ allow }).listen(port, '0.0.0.0', () => console.log(JSON.stringify({ t: new Date().toISOString(), action: 'listening', port, allow })))
 }

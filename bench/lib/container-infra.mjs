@@ -6,9 +6,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import {
-  NET, PROXY, WORK, USER, FORGE_IN_IMAGE, BABYSITTER_IN_IMAGE, PROFILE, realDocker, networkCreateArgs, proxyRunArgs, proxyConnectArgs,
-  runnerRunArgs, execArgs, containerExecutor, EGRESS_PROBES, egressProbeArgs, egressVerdict, authProbeArgs,
+  NET, PROXY, GRADER_NET, GRADER_PROXY, WORK, USER, FORGE_IN_IMAGE, BABYSITTER_IN_IMAGE, PROFILE, realDocker, networkCreateArgs, proxyRunArgs, proxyConnectArgs,
+  runnerRunArgs, execArgs, containerExecutor, graderAuthProbeArgs, EGRESS_PROBES, GRADER_EGRESS_PROBES, NO_NETWORK_PROBES, egressProbeArgs, egressVerdict, authProbeArgs,
 } from './container.mjs'
+import { GRADER_ALLOW } from '../container/egress-proxy.mjs'
 
 const must = (r, what) => {
   if (r.status !== 0) throw new Error(`${what} failed (exit ${r.status}): ${String(r.stderr || r.stdout).slice(-600)}`)
@@ -47,18 +48,51 @@ export function setupNetwork(image) {
 
 // The egress check that gates any paid run: from a container on the internal network, every deny
 // probe must fail and every allow probe must answer.
-export function egressCheck({ image, outDir }) {
-  const name = containerName('egress-probe')
+export function egressCheck({ image, outDir, grader = false }) {
+  const name = containerName(grader ? 'grader-egress-probe' : 'egress-probe')
   realDocker(['rm', '-f', name])
   fs.mkdirSync(outDir, { recursive: true })
-  must(realDocker(runnerRunArgs({ name, image, outDir })), 'start the probe container')
+  must(realDocker(runnerRunArgs({ name, image, outDir, ...(grader ? { network: GRADER_NET, proxy: GRADER_PROXY } : {}) })), 'start the probe container')
   try {
-    const results = EGRESS_PROBES.map((p) => {
-      const r = realDocker(egressProbeArgs({ name, ...p }), { timeoutMs: 60_000 })
-      return { ...p, exit: r.status, http: String(r.stdout).trim() || null, stderr: String(r.stderr).trim().slice(-200) }
-    })
-    return { ...egressVerdict(results), results, profile: PROFILE, at: new Date().toISOString() }
+    const results = probe(name, grader ? GRADER_EGRESS_PROBES : EGRESS_PROBES)
+    return { ...egressVerdict(results), results, profile: grader ? `grader: internal Docker network ${GRADER_NET}, egress only to ${GRADER_ALLOW.join(', ')}` : PROFILE, at: new Date().toISOString() }
   } finally { realDocker(['rm', '-f', name]) }
+}
+const probe = (name, probes) => probes.map((p) => {
+  const r = realDocker(egressProbeArgs({ name, ...p }), { timeoutMs: 60_000 })
+  return { ...p, exit: r.status, http: String(r.stdout).trim() || null, stderr: String(r.stderr).trim().slice(-200) }
+})
+
+// The grader's own network (PROTOCOL v2 §4): a second internal network whose proxy allows the OpenAI
+// API only. The arms' network never gets that host.
+export function teardownGraderNetwork() {
+  realDocker(['rm', '-f', GRADER_PROXY])
+  realDocker(['network', 'rm', GRADER_NET])
+}
+export function setupGraderNetwork(image) {
+  teardownGraderNetwork()
+  must(realDocker(networkCreateArgs(GRADER_NET)), 'docker network create --internal (grader)')
+  must(realDocker(proxyRunArgs(image, { name: GRADER_PROXY, allow: GRADER_ALLOW })), 'start the grader egress proxy')
+  must(realDocker(proxyConnectArgs(GRADER_NET, GRADER_PROXY)), 'connect the grader proxy to its internal network')
+}
+
+// isolate(name): take a run container off every network before grading or proofs, then prove it has
+// no way out (every probe must fail). Throws when it can still reach anything.
+export function isolate(name) {
+  const nets = must(realDocker(['inspect', '-f', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}', name]), `inspect ${name}`).split(/\s+/).filter(Boolean)
+  for (const n of nets) must(realDocker(['network', 'disconnect', '-f', n, name]), `disconnect ${name} from ${n}`)
+  const results = probe(name, NO_NETWORK_PROBES)
+  const v = egressVerdict(results, { allowNone: true })
+  if (!v.ok) throw new Error(`${name} still has network after disconnect: ${v.failures.join('; ')}`)
+  return { disconnected: nets, probes: results }
+}
+
+// The grader container: on the grader network, the output dir mounted; the call is graderExecArgs.
+export function startGrader({ image, outDir, name = containerName('grader') }) {
+  realDocker(['rm', '-f', name])
+  fs.mkdirSync(outDir, { recursive: true })
+  must(realDocker(runnerRunArgs({ name, image, outDir, network: GRADER_NET, proxy: GRADER_PROXY })), `start ${name}`)
+  return { name, dispose: () => realDocker(['rm', '-f', name]) }
 }
 
 // authCheck: the key authenticates against the API through the proxy (HTTP 200 on /v1/models).
@@ -68,16 +102,24 @@ export function authCheck({ image, outDir }) {
   fs.mkdirSync(outDir, { recursive: true })
   must(realDocker(runnerRunArgs({ name, image, outDir })), 'start the auth probe container')
   try {
-    const r = realDocker(authProbeArgs(name), { withKey: true, timeoutMs: 60_000 })
+    const r = realDocker(authProbeArgs(name), { withKey: 'arm', timeoutMs: 60_000 })
     return { ok: r.status === 0 && String(r.stdout).trim() === '200', exit: r.status, http: String(r.stdout).trim() || null }
   } finally { realDocker(['rm', '-f', name]) }
 }
 
-export const proxyLog = () => String(realDocker(['logs', PROXY]).stdout)
+export function graderAuthCheck({ image, outDir }) {
+  const g = startGrader({ image, outDir, name: containerName('grader-auth-probe') })
+  try {
+    const r = realDocker(graderAuthProbeArgs(g.name), { withKey: 'grader', timeoutMs: 60_000 })
+    return { ok: r.status === 0 && String(r.stdout).trim() === '200', exit: r.status, http: String(r.stdout).trim() || null }
+  } finally { g.dispose() }
+}
+
+export const proxyLog = (name = PROXY) => String(realDocker(['logs', name]).stdout)
 
 // startRun: a fresh container for one run, the task copy copied in (no mount), owned by the
 // unprivileged user. dispose() records the arm's final diff in the output dir, then removes it.
-export function startRun({ runId, dir, image, outDir }) {
+export function startRun({ runId, dir, image, outDir, diffName = 'final.diff' }) {
   const name = containerName(runId)
   fs.mkdirSync(outDir, { recursive: true })
   realDocker(['rm', '-f', name])
@@ -94,8 +136,8 @@ export function startRun({ runId, dir, image, outDir }) {
     docker: realDocker,
     dispose: () => {
       try {
-        const d = realDocker(execArgs({ name, argv: ['sh', '-c', 'git add -A -N . >/dev/null 2>&1; git diff "$1"', '_', base] }), { timeoutMs: 120_000 })
-        fs.writeFileSync(path.join(outDir, 'final.diff'), d.stdout || '')
+        const d = realDocker(execArgs({ name, argv: ['sh', '-c', 'git add -A -N . >/dev/null 2>&1; git diff --binary "$1"', '_', base] }), { timeoutMs: 120_000 })
+        fs.writeFileSync(path.join(outDir, diffName), d.stdout || '')
       } finally { realDocker(['rm', '-f', name]) }
     },
   })

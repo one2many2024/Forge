@@ -39,8 +39,9 @@ export function planRuns({ tasks, arms, repeats = 3, seed = 20261216 }) {
 }
 
 // ── budget + infra re-run ────────────────────────────────────────────────────
-// Runs the plan in order. Before each run, the remaining budget is handed to the run (it becomes the
-// session's --max-budget-usd); below minRunUsd the runner stops and every line is marked partial.
+// Runs the plan in order. Before each run, the WHOLE remaining budget is handed to the run (it becomes
+// the session's --max-budget-usd): there is no per-run cap (PROTOCOL v2 §6), the total ceiling is a
+// runaway guard only. Below minRunUsd the runner stops and every line is marked partial.
 // An infrastructure failure (`infra` set) is re-run exactly once; both attempts are kept, the
 // failed one excluded.
 export async function runAll({ plan, budgetUsd = Infinity, minRunUsd = 0.5, execRun, onResult = () => {} }) {
@@ -71,13 +72,15 @@ const round2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : x)
 // ── one run ──────────────────────────────────────────────────────────────────
 // Fresh copy at the parent → install → up to maxSessions sessions; after each, grade with the hidden
 // tests written in and then rolled back, so they are never present while an arm works.
-export async function runOne({ task, arm, repeat, src, workDir, session, maxSessions = MAX_SESSIONS, opts = {}, executor = (dir) => hostExecutor(dir) }) {
+// hooks (PROTOCOL v2): status(sessionOut, ex) -> { status, reason, forgeCapped } after each session;
+// isolate(ex) before grading (the container leaves every network); quality(ex, ctx) -> extra metrics.
+export async function runOne({ task, arm, repeat, src, workDir, session, maxSessions = MAX_SESSIONS, opts = {}, hooks = {}, executor = (dir) => hostExecutor(dir) }) {
   const dir = task.kind === 'real' ? copyReal({ src, sha: task.source.parentSha, dest: workDir }) : copyFixture({ src, dest: workDir })
   const ex = await executor(dir)
-  try { return await runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, opts }) } finally { await ex.dispose() }
+  try { return await runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, opts, hooks }) } finally { await ex.dispose() }
 }
 
-async function runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, opts }) {
+async function runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, opts, hooks }) {
   const baseSha = ex.git(['rev-parse', 'HEAD'])
   const install = ex.sh(task.install, { timeoutMs: 20 * 60_000 })
   if (!install.ok) return { task: task.id, arm, repeat, infra: `install failed (exit ${install.code}): ${String(install.tail).slice(-300)}`, costUsd: 0, costUsdTotal: 0 }
@@ -86,6 +89,7 @@ async function runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, op
   const hiddenPresent = () => hidden.some((h) => { const b = ex.read(h.path); return !!b && frozen.has(sha256(b)) })
 
   const grades = []
+  let forgeCapped = null
   let costTotal = 0; let spentTotal = 0; let msTotal = 0; let first = null; let presentDuring = false; const models = new Set(); let followUp = null
   for (let s = 1; s <= maxSessions; s++) {
     if (hiddenPresent()) throw new Error('hidden tests present before a session; refusing to run')
@@ -96,6 +100,17 @@ async function runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, op
     spentTotal += spendOf(out)
     msTotal += Number(out.ms) || 0
     for (const m of out.models || []) models.add(m)
+    // PROTOCOL v2 §2: a run is graded only when it finished (hooks.status decides, from the run's own
+    // records); an unfinished run is returned as such and never graded or scored.
+    if (hooks.status) {
+      const st = await hooks.status(out, ex)
+      if (st.status !== 'completed') {
+        return { task: task.id, arm, repeat, status: 'unfinished', unfinishedReason: st.reason, costUsd: round6(costTotal), costUsdTotal: round6(costTotal), spentUsdTotal: round6(spentTotal),
+          timeMs: msTotal, timeMsTotal: msTotal, models: [...models].sort(), sessionId: out.sessionId || null, hiddenPresentDuringSession: presentDuring }
+      }
+      forgeCapped = st.forgeCapped || null
+    }
+    if (hooks.isolate) await hooks.isolate(ex)
     const visible = visibleSignals(ex, task, opts)
     const g = gradeWithRollback(ex, task, { src, baseSha, opts })
     grades.push({ session: s, success: g.success, hiddenPassRate: g.hiddenPassRate, regressions: g.regressions, checksOk: g.checksOk, cutByBudget: !!out.cutByBudget })
@@ -104,7 +119,11 @@ async function runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, op
     followUp = followUpPrompt(visible)
   }
   const last = grades[grades.length - 1]
+  const quality = hooks.quality ? await hooks.quality(ex, { task, src, baseSha }) : null
   return {
+    ...(hooks.status ? { status: 'completed', forgeCapped } : {}),
+    ...(quality || {}),
+    hiddenPass: first.hiddenPassRate === 1,
     task: task.id, arm, repeat,
     success: first.success, successWithin3: last.success, sessions: grades.length,
     hiddenPassRate: first.hiddenPassRate, regressions: first.regressions, checksOk: first.checksOk,
