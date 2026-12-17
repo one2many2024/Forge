@@ -1,3 +1,6 @@
+> **SUPERSEDED (2026-12-17).** Protocol v1 material, not a measure of Forge; see `bench/SUPERSEDED.md`.
+> Nothing below is re-analysed under protocol v2 (`bench/PROTOCOL.md`).
+
 # Pilot, 2026-12-16: not published results
 
 **PILOT.** Its only purpose is to check that the harness works end to end and to size the full

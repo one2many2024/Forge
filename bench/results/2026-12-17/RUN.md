@@ -1,3 +1,6 @@
+> **SUPERSEDED (2026-12-17).** Protocol v1 material, not a measure of Forge; see `bench/SUPERSEDED.md`.
+> Nothing below is re-analysed under protocol v2 (`bench/PROTOCOL.md`).
+
 # Run notes, 2026-12-17: preliminary run (hand-written; the numbers are in the generated files)
 
 `runs.jsonl`, `progress.jsonl`, `meta.json`, `egress-check.json`, `proxy.log` and
