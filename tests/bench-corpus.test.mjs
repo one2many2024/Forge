@@ -1,5 +1,10 @@
 // WS-II2 (0.10.0) — the benchmark task corpus (bench/tasks/) and the fixture app (bench/fixtures/).
 // Static checks over committed files only: no network, no installs, no task code is executed.
+//
+// @mutation-verified (2026-12-17, Windows; mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - bench/tasks/hono-5693/ restored from 92a0715: 2 failed, "R34: the corpus is 35 tasks (29 real, 6 fixture) ...;
+//   hono-5693 is removed" and "R34: every real task is pinned, ... attributed in SOURCES.md" (its merge SHA is no
+//   longer listed). Removed again: 0 fail.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -16,8 +21,15 @@ const fixture = tasks.filter((t) => t.kind === 'fixture')
 const prices = JSON.parse(fs.readFileSync(path.join(BENCH, 'prices.json'), 'utf8'))
 const share = (list, type) => list.filter((t) => t.type === type).length / list.length
 
-test('R34: at least 30 real tasks from at least 4 repositories', () => {
-  assert.ok(real.length >= 30, `${real.length} real tasks`)
+// Disclosed change (2026-12-17): this test pinned "at least 30 real tasks". The owner removed
+// hono-5693 from the corpus (decisions.md, "WS-II2 scope after the pilot"), which leaves 29 real +
+// 6 fixture = 35 tasks; the spec's floor is >= 30 tasks in the corpus. The test now pins exactly that
+// corpus: 35 tasks, 29 real, hono-5693 absent, still from at least 4 repositories.
+test('R34: the corpus is 35 tasks (29 real, 6 fixture) from at least 4 repositories; hono-5693 is removed', () => {
+  assert.equal(tasks.length, 35, `${tasks.length} tasks`)
+  assert.equal(real.length, 29, `${real.length} real tasks`)
+  assert.ok(!tasks.some((t) => t.id === 'hono-5693'), 'hono-5693 is removed')
+  assert.ok(!fs.readFileSync(path.join(BENCH, 'tasks', 'SOURCES.md'), 'utf8').includes('| hono-5693 |'), 'and not listed as a task in SOURCES.md')
   assert.ok(new Set(real.map((t) => t.source.repo)).size >= 4)
 })
 

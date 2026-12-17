@@ -8,7 +8,7 @@ here. Each repository was cloned without running any of its scripts, hooks or in
 | Repository | License | Copyright holder | Clone HEAD used for selection | Tasks |
 |---|---|---|---|---|
 | [expressjs/express](https://github.com/expressjs/express) | MIT | TJ Holowaychuk and contributors | `43fca52d28a422c8be48fd489cbd4f2d6152bab6` | 8 |
-| [honojs/hono](https://github.com/honojs/hono) | MIT | Yusuke Wada and Hono contributors | `aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6` | 7 |
+| [honojs/hono](https://github.com/honojs/hono) | MIT | Yusuke Wada and Hono contributors | `aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6` | 6 |
 | [jshttp/cookie](https://github.com/jshttp/cookie) | MIT | Roman Shtylman and contributors | `a437ef03993af559900010f62c294647589c29db` | 4 |
 | [pillarjs/path-to-regexp](https://github.com/pillarjs/path-to-regexp) | MIT | Blake Embrey | `fa86f5718a587553ac87bf293ef553fc41b8c7c5` | 4 |
 | [unjs/ufo](https://github.com/unjs/ufo) | MIT | Pooya Parsa (unjs) | `f06c800d0c59f2a4a1b9ba65eb6cb61a84419be6` | 7 |
@@ -35,7 +35,6 @@ here. Each repository was cloned without running any of its scripts, hooks or in
 | hono-5250 | bugfix | S | [honojs/hono#5250](https://github.com/honojs/hono/pull/5250) | 2026-08-17 | yes | `a19462879716e7b600daed8eb3a1b2af4bd68feb` | `eea9735fe308e6549509c312d80e13cd9e18898b` |
 | hono-5590 | security | M | [honojs/hono#5590](https://github.com/honojs/hono/pull/5590) | 2026-10-28 | yes | `bac5c4a8bcd76b165428ce757e1185753c7935bd` | `ed1d5f72135ccf7e09c17d64dc4af7588dd3e491` |
 | hono-5652 | bugfix | S | [honojs/hono#5652](https://github.com/honojs/hono/pull/5652) | 2026-11-18 | yes | `95431d13f868cfd40ad49475d8c1999ca132ff84` | `fd7a3305afcc26cc180c4e0417e1bcf4df3125b0` |
-| hono-5693 | feature | L | [honojs/hono#5693](https://github.com/honojs/hono/pull/5693) | 2026-12-03 | yes | `9283c1559bad01fb71e68516029b264e0bcc6c8b` | `5fd940b67794cdb99ab5a73d707029d7b9242061` |
 | ptr-324 | security | M | [pillarjs/path-to-regexp#324](https://github.com/pillarjs/path-to-regexp/pull/324) | 2024-09-12 | no | `28a5b27bb9e7f09dddb573ac50923f2337ea0dbf` | `f1253b47b347dcb909e3e80b0eb2649109e59894` |
 | ptr-398 | feature | S | [pillarjs/path-to-regexp#398](https://github.com/pillarjs/path-to-regexp/pull/398) | 2025-08-19 | no | `265a2a7a26916a18fc6d1c5936c878a32a0fedb7` | `2a7f2a4e9ba42eee41aa9d7a1a69eddb43b79a61` |
 | ptr-443 | bugfix | S | [pillarjs/path-to-regexp#443](https://github.com/pillarjs/path-to-regexp/pull/443) | 2026-10-21 | yes | `7dd6f8f7bd63ae8bffca0968144508228dc61729` | `95734b9dab4e9299a7f13dda38f890b6ba9453a4` |
@@ -50,3 +49,5 @@ here. Each repository was cloned without running any of its scripts, hooks or in
 
 The fixture tasks (`fx-*`) and the fixture app in `bench/fixtures/` are authored for this benchmark
 and are MIT-licensed with the rest of Forge.
+
+hono-5693 was removed from the corpus on 2026-12-17 by owner decision (its statement named the module layout its hidden tests import); 35 tasks remain.
