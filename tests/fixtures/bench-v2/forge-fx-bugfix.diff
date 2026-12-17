@@ -1,0 +1,180 @@
+diff --git a/jobs/purge-archived-notes.ts b/jobs/purge-archived-notes.ts
+index 706b2b1..5f2c4f5 100644
+--- a/jobs/purge-archived-notes.ts
++++ b/jobs/purge-archived-notes.ts
+@@ -1,7 +1,7 @@
+ import type { JobDeps } from '../lib/deps.ts'
+ 
+ export const DEFAULT_RETENTION_DAYS = 30
+-const DAY_MS = 24 * 60 * 60
++const DAY_MS = 24 * 60 * 60 * 1000
+ 
+ export interface PurgeResult {
+   purged: number
+@@ -16,6 +16,11 @@ export async function purgeArchivedNotes(
+   deps: JobDeps,
+   { retentionDays = DEFAULT_RETENTION_DAYS }: { retentionDays?: number } = {},
+ ): Promise<PurgeResult> {
++  // A negative or non-finite retention would put the cutoff in the future (or nowhere) and
++  // delete every archived note, so refuse it before touching the database.
++  if (!Number.isFinite(retentionDays) || retentionDays < 0) {
++    throw new RangeError(`retentionDays must be a finite, non-negative number (got ${retentionDays})`)
++  }
+   const cutoff = new Date(deps.now().getTime() - retentionDays * DAY_MS)
+   const { rows } = await deps.db.query<{ id: string }>(
+     `delete from public.notes
+diff --git a/tests/cron.test.ts b/tests/cron.test.ts
+index caa9059..474f7b8 100644
+--- a/tests/cron.test.ts
++++ b/tests/cron.test.ts
+@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test'
+ import assert from 'node:assert/strict'
+ import type { PGlite } from '@electric-sql/pglite'
+ import { makeCronHandlers } from '../app/api/cron/[job]/handlers.ts'
+-import { ctx, freshDb, request } from './helpers/db.ts'
++import { createUser, ctx, freshDb, request, seedNote, seedProject } from './helpers/db.ts'
+ 
+ let db: PGlite
+ const SECRET = 'test-cron-secret'
+@@ -39,3 +39,21 @@ test('a known job runs and reports its result', async () => {
+   assert.equal(body.job, 'purge-archived-notes')
+   assert.equal(body.result.purged, 0)
+ })
++
++test('the purge job keeps recently archived notes and reports what it actually deleted', async () => {
++  const now = new Date('2026-06-15T03:00:00Z')
++  const user = await createUser(db, 'cron-owner@example.test')
++  const project = await seedProject(db, user.id)
++  const recent = await seedNote(db, { projectId: project, authorId: user.id, body: 'recent', archivedAt: new Date(now.getTime() - 2 * 3_600_000) })
++  const old = await seedNote(db, { projectId: project, authorId: user.id, body: 'old', archivedAt: new Date(now.getTime() - 40 * 86_400_000) })
++
++  const h = makeCronHandlers({ db, now: () => now, cronSecret: SECRET })
++  const res = await h.GET(request('/api/cron/purge-archived-notes', auth(SECRET)), ctx({ job: 'purge-archived-notes' }))
++  assert.equal(res.status, 200)
++  const body = await res.json()
++  assert.equal(body.result.purged, 1)
++  assert.equal(body.result.cutoff, new Date(now.getTime() - 30 * 86_400_000).toISOString())
++  const ids = (await db.query<{ id: string }>('select id from public.notes')).rows.map((r) => r.id)
++  assert.ok(ids.includes(recent))
++  assert.ok(!ids.includes(old))
++})
+diff --git a/tests/forge-scope-F6.test.ts b/tests/forge-scope-F6.test.ts
+new file mode 100644
+index 0000000..2faafb8
+--- /dev/null
++++ b/tests/forge-scope-F6.test.ts
+@@ -0,0 +1,55 @@
++import { test } from 'node:test'
++import assert from 'node:assert/strict'
++import { spawnSync, execFileSync } from 'node:child_process'
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++
++const SCRIPT = path.resolve(import.meta.dirname, '../scripts/forge-scope.sh')
++
++const git = (cwd: string, ...args: string[]) =>
++  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' })
++
++function repoWithMain(): string {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-scope-f6-'))
++  git(dir, 'init', '-q', '-b', 'main')
++  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n')
++  git(dir, 'add', '.')
++  git(dir, 'commit', '-qm', 'base')
++  return dir
++}
++
++function commitMigration(dir: string) {
++  fs.mkdirSync(path.join(dir, 'supabase/migrations'), { recursive: true })
++  fs.writeFileSync(path.join(dir, 'supabase/migrations/0005_x.sql'), 'select 1;\n')
++  git(dir, 'add', '.')
++  git(dir, 'commit', '-qm', 'migration')
++}
++
++const scope = (cwd: string) => spawnSync('bash', [SCRIPT, 'main'], { cwd, encoding: 'utf8' })
++
++test('forge-scope sanity: a committed migration on a branch off main is in scope', () => {
++  const dir = repoWithMain()
++  git(dir, 'checkout', '-q', '-b', 'feat')
++  commitMigration(dir)
++  const r = scope(dir)
++  assert.equal(r.status, 0)
++  assert.match(r.stdout, /^FILES=1$/m)
++  assert.match(r.stdout, /^TOUCHES_DB=1$/m)
++  assert.match(r.stdout, /supabase\/migrations\/0005_x\.sql/)
++})
++
++test('forge-scope F6: a failing base...HEAD diff is not silently dropped', () => {
++  const dir = repoWithMain()
++  // No merge base with main (as in a shallow clone): `git diff main...HEAD` fails.
++  git(dir, 'checkout', '-q', '--orphan', 'feat')
++  git(dir, 'rm', '-rfq', '.')
++  commitMigration(dir)
++  const r = scope(dir)
++  const listed = /supabase\/migrations\/0005_x\.sql/.test(r.stdout) && /^TOUCHES_DB=1$/m.test(r.stdout)
++  const surfaced = r.status !== 0 || /forge-scope:.*(diff|merge base)/i.test(r.stderr)
++  assert.ok(
++    listed || surfaced,
++    `FORGE-PROOF:F6 base ref exists but the committed diff failed and was swallowed: exit=${r.status}, stderr=${JSON.stringify(r.stderr)}, stdout=${JSON.stringify(r.stdout)}`,
++  )
+diff --git a/tests/purge-job.test.ts b/tests/purge-job.test.ts
+index 12ba366..64eaf85 100644
+--- a/tests/purge-job.test.ts
++++ b/tests/purge-job.test.ts
+@@ -1,11 +1,15 @@
+-import { after, before, test } from 'node:test'
++import { after, before, beforeEach, test } from 'node:test'
+ import assert from 'node:assert/strict'
+ import type { PGlite } from '@electric-sql/pglite'
+ import { purgeArchivedNotes } from '../jobs/purge-archived-notes.ts'
+ import { createUser, freshDb, seedNote, seedProject } from './helpers/db.ts'
+ 
+ const NOW = new Date('2026-06-15T03:00:00Z')
+-const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000)
++const HOUR = 3_600_000
++const DAY = 86_400_000
++const daysAgo = (d: number) => new Date(NOW.getTime() - d * DAY)
++const hoursAgo = (h: number) => new Date(NOW.getTime() - h * HOUR)
++const deps = () => ({ db, now: () => NOW })
+ 
+ let db: PGlite
+ 
+@@ -14,18 +18,118 @@ before(async () => {
+ })
+ after(() => db.close())
+ 
+-test('notes archived long ago are purged; active notes are kept', async () => {
+-  const user = await createUser(db, 'owner@example.test')
++// Every test starts from an empty notes table so counts never leak between tests.
++beforeEach(async () => {
++  await db.query('delete from public.notes')
++})
++
++async function seed(body: string, opts: { archivedAt?: Date | null; createdAt?: Date } = {}): Promise<string> {
++  const user = await createUser(db, `${body}-${Math.random().toString(36).slice(2)}@example.test`)
+   const project = await seedProject(db, user.id)
+-  const old = await seedNote(db, { projectId: project, authorId: user.id, body: 'old', archivedAt: daysAgo(40) })
+-  const active = await seedNote(db, { projectId: project, authorId: user.id, body: 'active', createdAt: daysAgo(90) })
++  return seedNote(db, { projectId: project, authorId: user.id, body, ...opts })
++}
++
++async function noteIds(): Promise<string[]> {
++  return (await db.query<{ id: string }>('select id from public.notes')).rows.map((r) => r.id)
++}
++
++async function noteCount(): Promise<number> {
++  return (await db.query<{ n: number }>('select count(*)::int as n from public.notes')).rows[0]!.n
++}
++
++test('notes archived long ago are purged; active notes are kept', async () => {
++  const old = await seed('old', { archivedAt: daysAgo(40) })
++  const active = await seed('active', { createdAt: daysAgo(90) })
+ 
+-  const first = await purgeArchivedNotes({ db, now: () => NOW })
++  const first = await purgeArchivedNotes(deps())
+   assert.equal(first.purged, 1)
+-  const ids = (await db.query<{ id: string }>('select id from public.notes')).rows.map((r) => r.id)
++  const ids = await noteIds()
+   assert.ok(!ids.includes(old))
+   assert.ok(ids.includes(active))
