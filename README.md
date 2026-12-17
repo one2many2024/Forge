@@ -473,38 +473,34 @@ interactive flows (clicking through forms) are out of scope in 0.8.0.
 
 Forge spends more tokens than a plain session: a plan, tests first, a review battery, proofs, a
 full gate. Whether that buys enough is a measurement, not a claim, so Forge ships a benchmark
-harness and reports only what it measured. Results: [docs/BENCHMARK.md](docs/BENCHMARK.md),
-**Preliminary: n=8, 1 repeat** (2026-12-17). Read it with its run notes; this README draws no
-comparison from it until a full run.
+harness and reports only what it measured. There is **no published run yet**:
+[docs/BENCHMARK.md](docs/BENCHMARK.md) says so, and this README draws no comparison.
 
-- **Protocol:** pre-registered in [`bench/PROTOCOL.md`](bench/PROTOCOL.md) before any run; its
-  SHA-256 is stamped on every result line and `bench/analyze.mjs` refuses lines with another hash.
-  Two arms on the same tasks: a plain `claude -p` session ("implement this, make sure it builds and
-  its tests pass, commit") and `/forge:ship`, with the same model, effort and permission mode.
+- **Protocol v2:** pre-registered in [`bench/PROTOCOL.md`](bench/PROTOCOL.md) before any run under
+  it; its SHA-256 is stamped on every result line and `bench/analyze.mjs` refuses lines with another
+  hash. Two arms on the same tasks: a plain `claude -p` session ("implement this, make sure it builds
+  and its tests pass, commit") and `/forge:ship` run to the end of its process, with the same model,
+  effort and permission mode. A Forge run counts only when Forge's own Workflow state says it
+  finished; an unfinished run is recorded and never scored. There is no per-run cost cap.
+- **Primary metric:** proven defects remaining per task. A blinded grader from another model family
+  reviews each normalised diff, and a defect counts only when its test fails on the result and passes
+  on the task's reference solution, run in a container with no network. Also: hidden PR tests, frozen
+  edge-case tests, security findings introduced, regressions, mutation score of the tests each arm
+  added, unrelated files and diff size, cost and time; and, as a separate metric, the owner's own
+  verdicts on blinded pairs.
 - **Tasks:** real merged PRs from permissively licensed TypeScript/JavaScript repositories, reset to
   the PR's parent, with the PR's own tests kept hidden until grading; plus six tasks on a small
   Next.js + Supabase fixture app ([`bench/tasks/`](bench/tasks/), [`bench/fixtures/`](bench/fixtures/)).
-- **Primary metric:** first-run success (hidden tests, the existing suite, build, lint and
-  typecheck all pass). Also: success within three sessions, regressions, cost and time, and
-  **cost per successful task**, with 95% bootstrap CIs paired by task.
-- **Models:** `claude-opus-5-5` in both arms (Forge's agents inherit the session model). Cost is
-  transcript usage × the dated prices in `bench/prices.json`, never re-priced.
-- **Published run:** 2026-12-17, **Preliminary: n=8, 1 repeat**, under the dated amendment
-  [`bench/PROTOCOL-AMENDMENT-2026-12-17.md`](bench/PROTOCOL-AMENDMENT-2026-12-17.md) (a small
-  run: small and medium tasks, a per-run cost cap, every run in a container with network egress
-  limited to the package registry and the Anthropic API). Two of the ten drawn tasks were excluded
-  as infrastructure failures, and no Forge run finished its whole arc (each stopped at the per-run
-  cap or when the headless session ended): see
-  [`bench/results/2026-12-17/RUN.md`](bench/results/2026-12-17/RUN.md). The comparison sentence
-  waits for a full run. The 2026-12-16 pilot only sized the run; its numbers are not results.
+- **Superseded:** protocol v1, its dated amendment and their results (a pilot and a preliminary run)
+  are not a measure of Forge: no Forge run finished its process. See
+  [`bench/SUPERSEDED.md`](bench/SUPERSEDED.md).
 
 **Per run:** the run summary ends with a **Value** block in two separate parts: *Measured in this
 run* (cost, time, findings proven and fixed, gate failures fixed before the push, regressions
 caught) and *Expected compared to not using Forge* (the benchmark's numbers for this run's size
 bucket, labelled as benchmark or estimate, never as a measurement of this run). Until the benchmark
 has at least five tasks of that size it prints one line: `Value: No benchmark data for this task
-size yet`, and no numbers. Numbers from a preliminary benchmark carry its label beside each one
-(`preliminary, n=8` for the 2026-12-17 run).
+size yet`, and no numbers; with no published benchmark, that is every run.
 
 **Bench mode:** `FORGE_BENCH=1` in the environment makes `/forge:ship` commit locally and stop:
 no push, no PR, no Preview QA, no CI wait. It is read from the environment only; `.a5c/forge.json`

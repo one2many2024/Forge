@@ -4,9 +4,10 @@
 [claude.ai/directory/manage](https://claude.ai/directory/manage). This file prepares the submission and
 records what was checked; nothing in this repository submits anything.
 
-**The listing waits for a full benchmark run** (owner decision, 2026-12-17). Forge 0.10.0 publishes
-only a preliminary benchmark (`docs/BENCHMARK.md`, labelled "Preliminary"); the README comparison
-sentence and the directory listing come after the full run.
+**The listing waits for a full benchmark run** (owner decision, 2026-12-17). Forge 0.10.0 publishes no
+benchmark results: protocol v1 and its results are superseded, and protocol v2 is pre-registered but
+not yet run (`docs/BENCHMARK.md`). The README comparison sentence and the directory listing come after
+the full run.
 
 Reference: [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) at
 `2495147df4e7bba2ecf3365c8ddd2a5e0e3bf7c5` (2026-12-15), read with `git show` only. Its root README says
@@ -84,7 +85,7 @@ The fields below are prepared for the form; match them to its actual field names
 
 ## Before the owner submits
 
-- [ ] A full benchmark run is published (the listing waits for it; the preliminary run is not enough).
+- [ ] A full protocol v2 run is published (the listing waits for it).
 - [ ] Confirm on the form that the `forge` slug is free there.
 - [ ] Decide on `author.email` in `plugin.json`.
 - [ ] Re-read this checklist against the form's current fields.
