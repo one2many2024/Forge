@@ -17,3 +17,16 @@ These win over the spec where they differ.
 - CI runs once at the end of each part, on the PR head, with fix rounds only if it is red.
 - Then once more on `main` after the merge and the migration apply.
 - WS-I1 to WS-I3 ran per-workstream CI (green). WS-I4's run (49261877243) was cancelled under this decision.
+
+## 2026-12-17: WS-II2 scope after the pilot (owner)
+
+- No full run at $150-1,300. A small published run instead, hard cap $60 for the whole run (pilot spend not counted):
+  - about 10 tasks, a mix of small AND medium (not all small), so the Value block has a real bucket;
+  - arm order randomised; protocol as pre-registered (hash unchanged except the decisions below, which go in a dated protocol amendment committed before any run);
+  - published in docs/BENCHMARK.md labelled "Preliminary: n=10, 1 repeat", confidence intervals shown even when wide;
+  - if the first-run-success interval includes zero, the text says "no clear difference yet", never "Forge is better";
+  - the Value block may show these numbers only with the same "preliminary, n=10" label beside them;
+  - the README comparison sentence and the directory listing wait for a full run;
+  - then ship 0.10.0.
+- Task repos' install/test/build run in a container (not on the host).
+- Defaults accepted: drop the --no-review ablation arm (no new flag); training cutoff for claude-opus-5-5 stays 2026-06; drop task hono-5693 (35 tasks remain).
