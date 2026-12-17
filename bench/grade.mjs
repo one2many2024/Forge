@@ -14,6 +14,9 @@
 //      grader/<runId>.claims.json. Unproven claims are never scored.
 // --ceiling-usd is a runaway guard on grader spend (estimated before each call from the request size and
 // the maximum output); the analysis treats an ungraded run as unpublishable.
+//
+//   node bench/grade.mjs --egress-check-only --babysitter-plugin <dir>
+//        Builds the image, sets up both networks, runs both egress checks and tears down. No key, no spend.
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -26,8 +29,9 @@ const argv = process.argv.slice(2)
 const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] ? argv[i + 1] : d }
 const die = (m) => { console.error(`[grade] ${m}`); process.exit(2) }
 
+const egressOnly = argv.includes('--egress-check-only')
 const missing = missingKeys(process.env, { arms: false })
-if (missing.length) die(`missing ${missing.join(' and ')}: the grader reads its key only from that variable (never from a local secrets file or OPENAI_API_KEY); nothing was run`)
+if (missing.length && !egressOnly) die(`missing ${missing.join(' and ')}: the grader reads its key only from that variable (never from a local secrets file or OPENAI_API_KEY); nothing was run`)
 
 const { loadTasks } = await import('./lib/task.mjs')
 const { isScored } = await import('./lib/completion.mjs')
@@ -37,17 +41,18 @@ const { copyReference, copyResult } = await import('./lib/reference.mjs')
 const { assertOutsideRepos } = await import('./lib/workspace.mjs')
 const { mulberry32 } = await import('./lib/stats.mjs')
 
-const dir = path.resolve(arg('--results', ''))
-if (!fs.existsSync(path.join(dir, 'runs.jsonl'))) die(`no runs.jsonl in ${dir}`)
-const ceilingUsd = Number(arg('--ceiling-usd', NaN))
-if (!Number.isFinite(ceilingUsd) || ceilingUsd <= 0) die('--ceiling-usd <total> is required (a runaway guard on grader spend)')
+const dir = egressOnly ? path.resolve(arg('--work', 'C:/tmp/forge-bench'), 'grader-egress-check') : path.resolve(arg('--results', ''))
+if (egressOnly) fs.mkdirSync(dir, { recursive: true })
+else if (!fs.existsSync(path.join(dir, 'runs.jsonl'))) die(`no runs.jsonl in ${dir}`)
+const ceilingUsd = egressOnly ? 0 : Number(arg('--ceiling-usd', NaN))
+if (!egressOnly && (!Number.isFinite(ceilingUsd) || ceilingUsd <= 0)) die('--ceiling-usd <total> is required (a runaway guard on grader spend)')
 const workRoot = path.resolve(arg('--work', 'C:/tmp/forge-bench'))
 assertOutsideRepos(workRoot, [FORGE_ROOT, 'C:/Dev'])
 const sources = path.resolve(arg('--sources', 'C:/tmp/gap-sources'))
 const prices = JSON.parse(fs.readFileSync(path.join(HERE, 'prices.json'), 'utf8'))
 const tasks = new Map(loadTasks(path.join(HERE, 'tasks')).map((t) => [t.id, t]))
 const only = arg('--runs', null) ? new Set(arg('--runs').split(',')) : null
-const runs = fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
+const runs = egressOnly ? [{ runId: 'none', status: 'completed' }] : fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
   .filter((r) => isScored(r) && (!only || only.has(r.runId)))
 if (!runs.length) die('no completed run to grade')
 const rng = mulberry32(Number(arg('--seed', '20261218')))
@@ -69,6 +74,7 @@ try {
   fs.writeFileSync(path.join(gdir, 'egress-check.json'), JSON.stringify({ arms: armEgress, grader: graderEgress }, null, 2) + '\n')
   for (const r of [...armEgress.results.map((x) => ({ ...x, net: 'arms  ' })), ...graderEgress.results.map((x) => ({ ...x, net: 'grader' }))]) console.log(`[grade] egress ${r.net} ${r.expect.padEnd(5)} ${r.viaProxy ? 'proxy ' : 'direct'} ${r.url} -> exit ${r.exit}, HTTP ${r.http}`)
   if (!armEgress.ok || !graderEgress.ok) throw new Error(`egress check FAILED, nothing was graded: ${[...armEgress.failures, ...graderEgress.failures].join('; ')}`)
+  if (egressOnly) { console.log('[grade] both egress checks passed; --egress-check-only: stopping before any call'); process.exitCode = 0 } else {
   const auth = graderAuthCheck({ image: img.image, outDir: path.join(workRoot, 'grader-auth-probe-out') })
   console.log(`[grade] grader key check through the grader proxy (no tokens): HTTP ${auth.http}`)
   if (!auth.ok) throw new Error(`the grader key did not authenticate (HTTP ${auth.http}); nothing was graded`)
@@ -118,6 +124,7 @@ try {
     console.log(`[grade] submission ${k + 1}: ${parsed.claims.length} claim(s), ${line.provenDefects} proven, ${line.unprovenClaims} unproven; $${cost.toFixed(2)} (total $${spent.toFixed(2)})`)
   }
   console.log(`[grade] done: grader spend $${spent.toFixed(2)} of the $${ceilingUsd} ceiling. Next: node bench/analyze.mjs --results ${dir}`)
+  }
 } catch (e) {
   console.error(`[grade] ${e.message}`)
   process.exitCode = 1
