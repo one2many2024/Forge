@@ -120,6 +120,7 @@ export const EGRESS_PROBES = Object.freeze([
   { url: 'https://example.com/', viaProxy: true, expect: 'deny' },
   { url: 'https://github.com/', viaProxy: true, expect: 'deny' },
   { url: 'https://registry.npmjs.org/', viaProxy: false, expect: 'deny' },
+  { url: 'https://1.1.1.1/', viaProxy: false, expect: 'deny' }, // by IP: no route out even without DNS
   { url: 'https://registry.npmjs.org/-/ping', viaProxy: true, expect: 'allow' },
   { url: 'https://api.anthropic.com/', viaProxy: true, expect: 'allow' },
 ])
