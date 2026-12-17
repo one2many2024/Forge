@@ -302,3 +302,15 @@ test('R-II2c: runOne runs every command through the injected executor, hands it 
     executor: (dir) => ({ ...hostExecutor(dir), dispose: () => { disposedOnError++ } }), session: async () => { throw new Error('boom') } }), /boom/)
   assert.equal(disposedOnError, 1, 'the container is removed even when the run throws')
 })
+
+// Found by the 2026-12-17 run: the API refused with the account usage limit (HTTP 400,
+// terminal_reason api_error), and the session was scored as a failed attempt instead of an
+// infrastructure failure. Shape copied from that run's session log.
+test('R-II2g: an API refusal (usage limit, terminal_reason api_error) is an infrastructure failure, not a failed attempt', () => {
+  const limit = { subtype: 'success', is_error: true, terminal_reason: 'api_error', api_error_status: 400, total_cost_usd: 0,
+    result: 'API Error: 400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.' }
+  assert.match(sessionOutcome(limit, 4).infra, /^API error/)
+  assert.match(sessionOutcome({ ...limit, terminal_reason: undefined }, 4).infra, /^API error/, 'the usage-limit text alone is enough')
+  assert.equal(sessionOutcome({ subtype: 'success', is_error: false, terminal_reason: 'completed', result: 'done', total_cost_usd: 1 }, 4).infra, null)
+  assert.equal(sessionOutcome({ subtype: 'success', is_error: true, terminal_reason: 'completed', result: 'the tests failed', total_cost_usd: 1 }, 4).infra, null, 'a task error that is not the API is a failure, not infra')
+})

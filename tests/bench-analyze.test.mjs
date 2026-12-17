@@ -247,3 +247,24 @@ test('R-II2d: a preliminary (not pilot, not partial) run is published to docs/ w
     assert.match(fs.readFileSync(path.join(docs, 'BENCHMARK.md'), 'utf8'), /Preliminary: n=10, 1 repeat/)
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
 })
+
+// Found by the 2026-12-17 run: runs whose sessions the API refused were written as failures. The
+// analysis re-derives infrastructure status from the recorded session results (the same rule as the
+// fixed runner) and excludes them; runs.jsonl itself is never edited.
+test('R-II2g: runs whose recorded sessions show an API refusal are excluded as infrastructure, and listed', async () => {
+  const { reclassifyFromSessions } = await import('../bench/analyze.mjs')
+  const lines = [run('t1', 'forge', { runId: 'r1', success: false }), run('t1', 'baseline', { runId: 'r2', success: true }), run('t2', 'forge', { runId: 'r3' })]
+  const sessions = {
+    r1: [{ subtype: 'success', is_error: true, terminal_reason: 'api_error', result: 'API Error: 400 You have reached your specified API usage limits.' }],
+    r2: [{ subtype: 'success', is_error: false, terminal_reason: 'completed', result: 'done' }],
+  }
+  const out = reclassifyFromSessions(lines, sessions)
+  assert.deepEqual(out.reclassified.map((r) => r.runId), ['r1'])
+  assert.equal(out.runs[0].excluded, true)
+  assert.match(out.runs[0].infra, /API error/)
+  assert.equal(out.runs[1].excluded, undefined, 'a normal session is untouched')
+  assert.equal(out.runs[2].excluded, undefined, 'a run without recorded sessions is untouched')
+  assert.equal(lines[0].excluded, undefined, 'the input lines are not mutated')
+  const s = analyze(out.runs, { protocolHash: HASH, resamples: 200 })
+  assert.equal(s.excluded, 1)
+})
