@@ -96,3 +96,10 @@ export function graderCostUsd(usage, prices, model = GRADER_MODEL) {
 export function graderCallArgv(requestPath, responsePath) {
   return ['sh', '-c', 'printf \'header = "Authorization: Bearer %s"\\n\' "$FORGE_BENCH_OPENAI_API_KEY" | curl -sS --max-time 3600 --config - -H "Content-Type: application/json" --data-binary @"$1" -o "$2" -w "%{http_code}" ' + RESPONSES_URL, '_', requestPath, responsePath]
 }
+
+// pendingGrades(runs, grades, { regrade }) -> { runs to grade, grader spend already recorded }. A run with
+// a good grade is not graded again unless regrade is asked for (and recorded); failed attempts are retried.
+export function pendingGrades(runs, grades, { regrade = false } = {}) {
+  const done = new Set(grades.filter((g) => g.graded === true).map((g) => g.runId))
+  return { runs: regrade ? runs : runs.filter((r) => !done.has(r.runId)), spentUsd: grades.reduce((t, g) => t + (Number(g.graderCostUsd) || 0), 0) }
+}

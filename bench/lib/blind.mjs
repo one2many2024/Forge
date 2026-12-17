@@ -50,15 +50,17 @@ export function findMarkers(text) {
   return out
 }
 
+// Markers are REMOVED, never replaced by a placeholder: a placeholder would appear only where one arm
+// left markers and would itself identify that arm.
 const SCRUB = [
   [/(co-authored-by|claude-session|signed-off-by)\s*:.*$/gi, ''],
   [/generated with.*$/gi, ''],
   [/https?:\/\/claude\.ai\S*/gi, ''],
   [/\/forge:[\w-]+/gi, ''],
-  [/\b(feat|fix|chore|refactor|forge)\/[\w./-]+/gi, 'branch'],
-  [/forge|babysitter|claude|anthropic|a5c/gi, 'tool'],
-  [/\b(requirements|findings|evidence)\.(json|md)\b/gi, 'notes.$2'],
-  [/\b[RF]\d{1,3}\b/g, 'ID'],
+  [/\b(feat|fix|chore|refactor|forge)\/[\w./-]+/gi, ''],
+  [/forge|babysitter|claude|anthropic|a5c/gi, ''],
+  [/\b(requirements|findings|evidence)\.(json|md)\b/gi, ''],
+  [/\b[RF]\d{1,3}\b:?\s?/g, ''],
 ]
 const scrub = (line) => SCRUB.reduce((l, [re, to]) => l.replace(re, to), line)
 const DROP_LINE_RE = /^(index [0-9a-f]+\.\.[0-9a-f]+|similarity index|dissimilarity index|old mode|new mode|deleted file mode|new file mode|rename from|rename to|copy from|copy to)/

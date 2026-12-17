@@ -177,7 +177,7 @@ try {
         } })
       const line = { ...res, runId, date, calibration, protocolVersion: 2, protocolHash, edgeHash: edgeMan.hash, model, effort, modelCutoff: meta.modelCutoff,
         forgeVersion: p.arm === 'baseline' ? null : forgeVersion, forgeCommit: p.arm === 'baseline' ? null : forgeCommit, claudeCodeVersion: img.claudeCodeVersion,
-        network: PROFILE, size: p.task.size, type: p.task.type, postCutoff: p.task.postCutoff, kind: p.task.kind, seed, diffFile: path.join(runOut, 'final.diff') }
+        network: PROFILE, size: p.task.size, type: p.task.type, postCutoff: p.task.postCutoff, kind: p.task.kind, seed, diffFile: path.join(runOut, 'graded.diff') }
       console.log(`[bench] ${runId}: ${res.infra ? `INFRA ${res.infra}` : res.status === 'unfinished' ? `UNFINISHED (${res.unfinishedReason}) $${res.costUsdTotal}` : `completed $${res.costUsdTotal} ${Math.round((res.timeMsTotal || 0) / 1000)}s hidden=${res.hiddenPass} edge=${res.edgePassRate} sec+${res.securityIntroduced} mut=${res.mutationScore}`}`)
       return line
     } catch (e) {

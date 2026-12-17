@@ -170,7 +170,7 @@ export function egressVerdict(results, { allowNone = false } = {}) {
 // Zero-spend check that the key authenticates through the proxy: list models (no tokens used).
 // The key goes in by name; curl reads it from the container process's own environment.
 export function authProbeArgs(name) {
-  return execArgs({ name, passEnv: [ARM_KEY_IN_CONTAINER], argv: ['sh', '-c', 'curl -sS -o /dev/null -w "%{http_code}" --max-time 20 -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01" https://api.anthropic.com/v1/models'] })
+  return execArgs({ name, passEnv: [ARM_KEY_IN_CONTAINER], argv: ['sh', '-c', 'printf \'header = "x-api-key: %s"\\n\' "$ANTHROPIC_API_KEY" | curl -sS --config - -o /dev/null -w "%{http_code}" --max-time 20 -H "anthropic-version: 2023-06-01" https://api.anthropic.com/v1/models'] })
 }
 
 // Zero-spend check that the grader key authenticates through the grader proxy (lists models). The key is

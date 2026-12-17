@@ -35,7 +35,7 @@ if (missing.length && !egressOnly) die(`missing ${missing.join(' and ')}: the gr
 
 const { loadTasks } = await import('./lib/task.mjs')
 const { isScored } = await import('./lib/completion.mjs')
-const { graderRequest, responseText, parseGraderOutput, graderCostUsd, graderCallArgv, MAX_OUTPUT_TOKENS, GRADER_MODEL } = await import('./lib/grader.mjs')
+const { graderRequest, responseText, parseGraderOutput, graderCostUsd, graderCallArgv, pendingGrades, MAX_OUTPUT_TOKENS, GRADER_MODEL } = await import('./lib/grader.mjs')
 const { proveClaims, defectScore } = await import('./lib/proof.mjs')
 const { copyReference, copyResult } = await import('./lib/reference.mjs')
 const { assertOutsideRepos } = await import('./lib/workspace.mjs')
@@ -52,9 +52,12 @@ const sources = path.resolve(arg('--sources', 'C:/tmp/gap-sources'))
 const prices = JSON.parse(fs.readFileSync(path.join(HERE, 'prices.json'), 'utf8'))
 const tasks = new Map(loadTasks(path.join(HERE, 'tasks')).map((t) => [t.id, t]))
 const only = arg('--runs', null) ? new Set(arg('--runs').split(',')) : null
-const runs = egressOnly ? [{ runId: 'none', status: 'completed' }] : fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
-  .filter((r) => isScored(r) && (!only || only.has(r.runId)))
-if (!runs.length) die('no completed run to grade')
+const regrade = argv.includes('--regrade')
+const earlier = !egressOnly && fs.existsSync(path.join(dir, 'grades.jsonl')) ? fs.readFileSync(path.join(dir, 'grades.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)) : []
+const pending = pendingGrades(egressOnly ? [{ runId: 'none', status: 'completed' }] : fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
+  .filter((r) => isScored(r) && (!only || only.has(r.runId))), earlier, { regrade })
+const runs = pending.runs
+if (!runs.length) die('no completed run left to grade (already graded runs are skipped; --regrade grades them again)')
 const rng = mulberry32(Number(arg('--seed', '20261218')))
 const order = [...runs]
 for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
@@ -79,7 +82,7 @@ try {
   console.log(`[grade] grader key check through the grader proxy (no tokens): HTTP ${auth.http}`)
   if (!auth.ok) throw new Error(`the grader key did not authenticate (HTTP ${auth.http}); nothing was graded`)
 
-  let spent = 0
+  let spent = pending.spentUsd // earlier grader spend in this results dir counts against the ceiling
   for (const [k, run] of order.entries()) {
     const task = tasks.get(run.task)
     const src = task.kind === 'real' ? path.join(sources, task.source.repo.replace('/', '__')) : path.join(HERE, 'fixtures', task.source.fixture)
@@ -100,7 +103,7 @@ try {
     try { resp = JSON.parse(fs.readFileSync(path.join(gdir, respName), 'utf8')) } catch { /* no answer */ }
     const cost = resp && resp.usage ? graderCostUsd(resp.usage, prices) : 0
     spent += cost
-    const base = { runId: run.runId, task: run.task, arm: run.arm, submission: k + 1, http, graderModel: resp && resp.model, graderResponseId: resp && resp.id, usage: resp && resp.usage, graderCostUsd: cost }
+    const base = { runId: run.runId, task: run.task, arm: run.arm, submission: k + 1, regrade, http, graderModel: resp && resp.model, graderResponseId: resp && resp.id, usage: resp && resp.usage, graderCostUsd: cost }
     if (http !== '200' || !resp) { fs.appendFileSync(path.join(dir, 'grades.jsonl'), JSON.stringify({ ...base, graded: false, error: `grader call failed (HTTP ${http})` }) + '\n'); console.log(`[grade] ${run.runId}: grader call failed (HTTP ${http})`); continue }
     let parsed
     try { parsed = parseGraderOutput(responseText(resp)) } catch (e) { fs.appendFileSync(path.join(dir, 'grades.jsonl'), JSON.stringify({ ...base, graded: false, error: e.message }) + '\n'); continue }
@@ -109,15 +112,17 @@ try {
     const pdir = path.join(workRoot, 'grade', run.runId)
     const resultDir = copyResult(task, { src, benchDir: HERE, dest: path.join(pdir, 'result'), diffFile: run.diffFile })
     const refDir = copyReference(task, { src, benchDir: HERE, dest: path.join(pdir, 'reference') })
-    const resultEx = startRun({ runId: `proof-r-${k + 1}`, dir: resultDir, image: img.image, outDir: path.join(pdir, 'out-result'), diffName: 'proof.diff' })
-    const refEx = startRun({ runId: `proof-f-${k + 1}`, dir: refDir, image: img.image, outDir: path.join(pdir, 'out-reference'), diffName: 'proof.diff' })
+    let resultEx = null
+    let refEx = null
     let proofs
     try {
+      resultEx = startRun({ runId: `proof-r-${k + 1}`, dir: resultDir, image: img.image, outDir: path.join(pdir, 'out-result'), diffName: 'proof.diff' })
+      refEx = startRun({ runId: `proof-f-${k + 1}`, dir: refDir, image: img.image, outDir: path.join(pdir, 'out-reference'), diffName: 'proof.diff' })
       for (const ex of [resultEx, refEx]) { const i = ex.sh(task.install, { timeoutMs: 20 * 60_000 }); if (!i.ok) throw new Error(`install failed in ${ex.name}: ${i.tail.slice(-300)}`) }
       const iso = [isolate(resultEx.name), isolate(refEx.name)]
       proofs = await proveClaims({ claims: parsed.claims, resultEx, referenceEx: refEx, task })
       fs.writeFileSync(path.join(gdir, `${run.runId}.claims.json`), JSON.stringify({ ...base, isolation: iso, proven: proofs.proven, unproven: proofs.unproven, malformed: parsed.malformed }, null, 2) + '\n')
-    } finally { await resultEx.dispose(); await refEx.dispose() }
+    } finally { if (resultEx) await resultEx.dispose(); if (refEx) await refEx.dispose() }
     const line = { ...base, graded: true, provenDefects: defectScore(proofs), proven: proofs.proven.map((c) => ({ id: c.id, severity: c.severity, summary: c.summary, testPath: c.testPath })),
       unprovenClaims: proofs.unproven.length + parsed.malformed.length }
     fs.appendFileSync(path.join(dir, 'grades.jsonl'), JSON.stringify(line) + '\n')

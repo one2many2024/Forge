@@ -63,7 +63,9 @@ export async function runAll({ plan, budgetUsd = Infinity, minRunUsd = 0.5, exec
     }
     if (!done) { skipped = plan.length - i; break }
   }
-  const partial = skipped > 0
+  // A run cut by the ceiling (the runaway guard) also makes the results partial (PROTOCOL v2 §6),
+  // even when it was the last planned run and nothing was skipped.
+  const partial = skipped > 0 || results.some((r) => r.cutByBudget)
   for (const r of results) r.partial = partial
   return { results, partial, spentUsd: spent, skipped, planned: plan.length }
 }
@@ -90,6 +92,10 @@ async function runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, op
 
   const grades = []
   let forgeCapped = null
+  // PROTOCOL v2: a failure while measuring a COMPLETED session is recorded on the run (and blocks
+  // publishing); it is never turned into an infrastructure re-run, which would buy the arm a second try.
+  const measurementFailure = (e) => ({ task: task.id, arm, repeat, status: 'completed', forgeCapped, measurementError: String(e && e.message).slice(0, 500),
+    costUsd: round6(costTotal), costUsdTotal: round6(costTotal), spentUsdTotal: round6(spentTotal), timeMs: msTotal, timeMsTotal: msTotal, models: [...models].sort(), hiddenPresentDuringSession: presentDuring })
   let costTotal = 0; let spentTotal = 0; let msTotal = 0; let first = null; let presentDuring = false; const models = new Set(); let followUp = null
   for (let s = 1; s <= maxSessions; s++) {
     if (hiddenPresent()) throw new Error('hidden tests present before a session; refusing to run')
@@ -105,21 +111,25 @@ async function runIn(ex, { task, arm, repeat, src, dir, session, maxSessions, op
     if (hooks.status) {
       const st = await hooks.status(out, ex)
       if (st.status !== 'completed') {
-        return { task: task.id, arm, repeat, status: 'unfinished', unfinishedReason: st.reason, costUsd: round6(costTotal), costUsdTotal: round6(costTotal), spentUsdTotal: round6(spentTotal),
+        return { task: task.id, arm, repeat, status: 'unfinished', unfinishedReason: st.reason, cutByBudget: !!out.cutByBudget, costUsd: round6(costTotal), costUsdTotal: round6(costTotal), spentUsdTotal: round6(spentTotal),
           timeMs: msTotal, timeMsTotal: msTotal, models: [...models].sort(), sessionId: out.sessionId || null, hiddenPresentDuringSession: presentDuring }
       }
       forgeCapped = st.forgeCapped || null
     }
-    if (hooks.isolate) await hooks.isolate(ex)
-    const visible = visibleSignals(ex, task, opts)
-    const g = gradeWithRollback(ex, task, { src, baseSha, opts })
+    let visible, g
+    try {
+      if (hooks.isolate) await hooks.isolate(ex)
+      visible = visibleSignals(ex, task, opts)
+      g = gradeWithRollback(ex, task, { src, baseSha, opts })
+    } catch (e) { if (!hooks.status) throw e; return measurementFailure(e) }
     grades.push({ session: s, success: g.success, hiddenPassRate: g.hiddenPassRate, regressions: g.regressions, checksOk: g.checksOk, cutByBudget: !!out.cutByBudget })
     if (s === 1) first = { ...g, costUsd: Number(out.costUsd) || 0, ms: Number(out.ms) || 0, cutByBudget: !!out.cutByBudget, sessionId: out.sessionId || null, reportedUsd: out.reportedUsd ?? null }
     if (g.success || out.cutByBudget) break
     followUp = followUpPrompt(visible)
   }
   const last = grades[grades.length - 1]
-  const quality = hooks.quality ? await hooks.quality(ex, { task, src, baseSha }) : null
+  let quality = null
+  if (hooks.quality) { try { quality = await hooks.quality(ex, { task, src, baseSha }) } catch (e) { return measurementFailure(e) } }
   return {
     ...(hooks.status ? { status: 'completed', forgeCapped } : {}),
     ...(quality || {}),
