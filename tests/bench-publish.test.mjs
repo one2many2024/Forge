@@ -5,6 +5,12 @@
 // what you get" section links docs/BENCHMARK.md with the preliminary label, the protocol, the
 // amendment, the model and the date, and makes NO comparison statement (no numbers, no better/worse):
 // the comparison sentence waits for a full run. Without published results it says there are none.
+//
+// @mutation-verified (2026-12-17, Windows; each mutation applied alone, this file run, then restored and re-run: 0 fail)
+// - README: "Forge is better: 20% more first-run success." added to the section: 1 failed, "R-II2f: the README makes no comparison statement ...".
+// - DIRECTORY-SUBMISSION.md: "The listing waits for a full benchmark run" -> "The listing is ready": 1 failed, "R-II2f: the directory checklist ...".
+// Disclosed test fix after the RED commit: "95% CI"/"95% bootstrap CIs" (the method's confidence level) is removed before
+// the no-numbers check; every other number is still refused.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -40,7 +46,8 @@ test('R-II2f: the README section links docs/BENCHMARK.md and states the label, p
 })
 
 test('R-II2f: the README makes no comparison statement: no result numbers, no better/worse, until a full run', () => {
-  const s = resultsPart()
+  // "95%" names the confidence level of the method, not a result, so it is the one number allowed.
+  const s = resultsPart().replace(/\b95% (bootstrap )?CIs?\b/g, '')
   assert.doesNotMatch(s, /\d+(\.\d+)?\s?(%|pp\b)|\$\s?\d/, 'no percentages or dollar figures')
   assert.doesNotMatch(s, /\b(better|worse|cheaper|faster|outperform\w*|beats?)\b/i, 'no comparison words')
 })
