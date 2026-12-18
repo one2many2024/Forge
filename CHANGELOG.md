@@ -74,8 +74,9 @@ No code change.
   example-plugin, the license (MIT), the slug search (`forge` is free in the official marketplace
   file; Atlassian's `forge-skills` is a near collision), and the form text. Forge is not submitted
   from here: the owner submits at claude.ai/directory/manage.
-- **Not yet:** the README sentence with benchmark numbers waits for the published benchmark
-  (WS-II2, 0.10.0); the How Forge differs table carries no numbers.
+- **Not yet:** the README sentence with benchmark numbers and the directory listing wait for a
+  full paired run, which the owner decided on 2026-12-18 not to fund, so both are deferred
+  indefinitely; the How Forge differs table carries no numbers.
 
 ## 0.9.0
 

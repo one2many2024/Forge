@@ -10,7 +10,7 @@ Plan: [audit-gap-closure-plan.md](audit-gap-closure-plan.md) · Spec: [`.a5c/pro
 | II3a | Comparison, babysitter prerequisite, directory checklist (P5) | 0.9.1 | done | 9ab7c72 (RED), e881886 (disclosed version pin), 56a1d11, 2e5b192 (docs), 317046b (mutation records), this finishing commit (checklist, CHANGELOG 0.9.1, versions, ledger) | `npm test` 1015: 1008 pass, 7 skipped (the two Playwright files, run by CI browser-qa), 0 fail. New: directory-readiness 8; 6 mutations recorded, all caught | See [II3a open items](#ii3a-open-items) |
 | II2 | Value benchmark + per-run Value block | 0.10.0 | stopped at the calibration breakpoint (protocol v2 pre-registered, harness built and tested; calibration not run: benchmark keys absent) | 4d3481f (protocol), c1ce6d5 (RED), e6a92d2, 918f07d, b11d3d7, e446f2c, 61ae750, a2aede1, 3e82fb3 (pilot), 8d0da75; after the owner's 2026-12-17 scope: 9e68272 (amendment, before any run), 1ac8826 (hono-5693 removed; disclosed test change), 27e3b92 (RED), fb0c8cf (containers + egress allowlist), c8c4a17 (preliminary rules), a281c3f (directory checklist), 8589ab6, 02de170 (zero-spend key check), 4884fa8 (RED), da9e92f (API refusals = infra), 1e10052, 81617ab (`docs(bench): publish results 2026-12-17`); **protocol v2 (owner instructions 2026-12-17, second round):** bff823f (v1 superseded), 175c3b8 (RED), cf057f4 (disclosed test changes), bda4131, 63adfdf, ff0a37d, 5482f15 (48 frozen edge tests), 39d417e (protocol v2, before any run), 8951bf6 (mutation records), b06b5cb (v1 figures withdrawn), 61b5787 (zero-spend egress check of both networks), d65c1f8 (RED for review findings), 8e5c781 (review fixes), f6305fc (mutation records), this ledger commit | `npm test` 1152: 1144 pass, 8 skipped (the two Playwright files, and the published-results check, which skips while nothing is published), 0 fail; baseline 1092. v2 tests: bench-v2-keys 7, bench-v2-runs 10, bench-v2-blind 7, bench-v2-proof 7, bench-v2-protocol 7, bench-v2-human 4, bench-v2-analyze 9, bench-v2-quality 9 (60); 51 mutations recorded, all caught (three survived first; their tests were strengthened). Review battery: one code-review lens on the v2 harness (1 HIGH, 4 MEDIUM, 3 LOW), all fixed test-first. v1: $33.31 of $60 (pilot $13.69); v2: $0 spent | See [II2 open items](#ii2-open-items) |
 | II2-fix | Forge helpers run from the plugin, never copied into the target repo (owner, 2026-12-18) | 0.10.0 (unreleased; patched into its notes) | done | 98e28e8 (RED), bb33076 (disclosed parity normalisation + test refinements), daf11fa (fix), 2a31be5 (mutation records), this docs commit (CHANGELOG, ledger) | `npm test` 1167: 1159 pass, 8 skipped, 0 fail; baseline 1144 pass. New: helpers-from-plugin 15; 14 mutations on the new guards + 3 on the parity normalisation, all caught (2 survived the first test version; strengthened) | See [II2-fix notes](#ii2-fix-notes) |
-| II3b | README benchmark sentence (after published results) | 0.10.1 | todo | | | |
+| II3b | README benchmark sentence (after published results) | 0.10.1 (not released) | deferred (owner, 2026-12-18: no full paired run funded, so it waits indefinitely) | this commit (README, DIRECTORY-SUBMISSION.md, CHANGELOG 0.10.0 say so, no figures) | docs only; bench-publish, bench-v2-analyze, directory-readiness and version-docs pass (41 pass, 1 skipped) | See [II3b notes](#ii3b-notes) |
 | Final | `npm test`, SKIPPED.md for absent suites, PR description | | todo | | | |
 
 ## Ground truth: differences from the spec (rule 4, code wins)
@@ -22,6 +22,16 @@ Checked 2026-12-13 against `origin/main` 0d28224.
 - `tests/version-docs.test.mjs` pins the current version (0.8.0) and must move with each release.
 - babysitter is first mentioned at `README.md:8` and already in `plugin.json` and `commands/help.md`; II3 step 3 narrows to a first-screen install block and a help check.
 - There is no `docs/` and no `bench/` directory yet.
+
+## II3b notes
+
+**Deferred, 2026-12-18.** The owner ruled on 2026-12-17 that the README comparison sentence and the
+directory listing wait for a full benchmark run, and on 2026-12-18 decided not to fund the full paired
+run, so both wait indefinitely. README ("What Forge costs and what you get"), `docs/DIRECTORY-SUBMISSION.md`
+(lead paragraph and the "Before the owner submits" item) and the CHANGELOG 0.10.0 "Not yet" line now say
+this consistently, with no figures. The spec's 0.10.1 release and the "every README benchmark number exists
+in `docs/benchmark-summary.json`" test are not built: there are no numbers to check. Nothing is submitted
+to the directory.
 
 ## II2-fix notes
 

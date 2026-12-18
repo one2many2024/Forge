@@ -475,6 +475,9 @@ Forge spends more tokens than a plain session: a plan, tests first, a review bat
 full gate. Whether that buys enough is a measurement, not a claim, so Forge ships a benchmark
 harness and reports only what it measured. There is **no published run yet**:
 [docs/BENCHMARK.md](docs/BENCHMARK.md) says so, and this README draws no comparison.
+The comparison sentence and the directory listing wait for a full paired run, and on 2026-12-18 the
+owner decided not to fund one, so both wait indefinitely
+([docs/DIRECTORY-SUBMISSION.md](docs/DIRECTORY-SUBMISSION.md)).
 
 - **Protocol v2:** pre-registered in [`bench/PROTOCOL.md`](bench/PROTOCOL.md) before any run under
   it; its SHA-256 is stamped on every result line and `bench/analyze.mjs` refuses lines with another
