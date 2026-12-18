@@ -43,6 +43,18 @@ protocol v2 is pre-registered, with no figures, and the Value block prints its n
   compared to not using Forge* (benchmark numbers for the run's size bucket, labelled). With no
   published benchmark, or fewer than five tasks in the bucket, it adds exactly one line,
   `Value: No benchmark data for this task size yet`, and the rest of the summary is unchanged.
+- **Fixed: Forge no longer adds its own scripts to your repo or your PR.** Until now the prompts
+  told both arcs to copy `scripts/forge-*.mjs`, `forge-scope.sh`, `gate-summary.sh` and the codex
+  schemas into the target repo "on first use", so they landed in the PR (the 2026-12-18
+  calibration diff carried ~2,040 lines of them, and the gate's lint failed on them). Every helper
+  now runs from the plugin's own directory with the repo as the working directory:
+  `"${CLAUDE_PLUGIN_ROOT}"/scripts/…` in commands and agents (Claude Code substitutes it there), and
+  `args.pluginRoot`, passed by `/forge:ship`, in the Workflow (a value with a quote, `$`, a backtick
+  or a newline is refused). Preview QA included: CI never runs `forge-qa*.mjs` (the agent does, and
+  Playwright is resolved from the repo either way), so there is no exception. Copies an earlier
+  Forge committed are left alone and never run; the plugin's copy wins. New safety net:
+  `forge-scope.sh --check-helpers <base>` runs in the fast gate of both arcs and fails when the
+  branch adds `scripts/forge-*` or `scripts/gate-summary.sh` to a repo that is not Forge itself.
 
 ## 0.9.1
 

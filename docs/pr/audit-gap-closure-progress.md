@@ -9,6 +9,7 @@ Plan: [audit-gap-closure-plan.md](audit-gap-closure-plan.md) · Spec: [`.a5c/pro
 | II1 | Proven findings | 0.9.0 | done | b8d5e55 (RED), 5895957, 66a0cd7, ef2c712, 409bc83, 6e5bb41, d26560c, 99832a0 (disclosed test changes), 3b2b72e, 74e965e (refactor, no prompt change), a4f30c3, f5d9499, ec66896 (feat), caebdc0 (docs), b9febf9, a67af75 (RED for review findings), aa21fd2, d4b89a1, f1139ac, 2688a3c, b6d2acb (fix), 02986c8 (test), 9059578 (ci), fa2de08, d5d7fe1 (docs), cdd4166 (mutation records), this ledger commit | `npm test` 1007: 1000 pass, 7 skipped (the two Playwright files, run by CI browser-qa), 0 fail; baseline 915. New: forge-prove 50, forge-auto-prove 23, forge-evidence-prove 10, build-prove 8, ci-workflow +1. 32 mutations recorded in `@mutation-verified` blocks, all caught (one control stays green) | See [II1 open items](#ii1-open-items) |
 | II3a | Comparison, babysitter prerequisite, directory checklist (P5) | 0.9.1 | done | 9ab7c72 (RED), e881886 (disclosed version pin), 56a1d11, 2e5b192 (docs), 317046b (mutation records), this finishing commit (checklist, CHANGELOG 0.9.1, versions, ledger) | `npm test` 1015: 1008 pass, 7 skipped (the two Playwright files, run by CI browser-qa), 0 fail. New: directory-readiness 8; 6 mutations recorded, all caught | See [II3a open items](#ii3a-open-items) |
 | II2 | Value benchmark + per-run Value block | 0.10.0 | stopped at the calibration breakpoint (protocol v2 pre-registered, harness built and tested; calibration not run: benchmark keys absent) | 4d3481f (protocol), c1ce6d5 (RED), e6a92d2, 918f07d, b11d3d7, e446f2c, 61ae750, a2aede1, 3e82fb3 (pilot), 8d0da75; after the owner's 2026-12-17 scope: 9e68272 (amendment, before any run), 1ac8826 (hono-5693 removed; disclosed test change), 27e3b92 (RED), fb0c8cf (containers + egress allowlist), c8c4a17 (preliminary rules), a281c3f (directory checklist), 8589ab6, 02de170 (zero-spend key check), 4884fa8 (RED), da9e92f (API refusals = infra), 1e10052, 81617ab (`docs(bench): publish results 2026-12-17`); **protocol v2 (owner instructions 2026-12-17, second round):** bff823f (v1 superseded), 175c3b8 (RED), cf057f4 (disclosed test changes), bda4131, 63adfdf, ff0a37d, 5482f15 (48 frozen edge tests), 39d417e (protocol v2, before any run), 8951bf6 (mutation records), b06b5cb (v1 figures withdrawn), 61b5787 (zero-spend egress check of both networks), d65c1f8 (RED for review findings), 8e5c781 (review fixes), f6305fc (mutation records), this ledger commit | `npm test` 1152: 1144 pass, 8 skipped (the two Playwright files, and the published-results check, which skips while nothing is published), 0 fail; baseline 1092. v2 tests: bench-v2-keys 7, bench-v2-runs 10, bench-v2-blind 7, bench-v2-proof 7, bench-v2-protocol 7, bench-v2-human 4, bench-v2-analyze 9, bench-v2-quality 9 (60); 51 mutations recorded, all caught (three survived first; their tests were strengthened). Review battery: one code-review lens on the v2 harness (1 HIGH, 4 MEDIUM, 3 LOW), all fixed test-first. v1: $33.31 of $60 (pilot $13.69); v2: $0 spent | See [II2 open items](#ii2-open-items) |
+| II2-fix | Forge helpers run from the plugin, never copied into the target repo (owner, 2026-12-18) | 0.10.0 (unreleased; patched into its notes) | done | 98e28e8 (RED), bb33076 (disclosed parity normalisation + test refinements), daf11fa (fix), 2a31be5 (mutation records), this docs commit (CHANGELOG, ledger) | `npm test` 1167: 1159 pass, 8 skipped, 0 fail; baseline 1144 pass. New: helpers-from-plugin 15; 14 mutations on the new guards + 3 on the parity normalisation, all caught (2 survived the first test version; strengthened) | See [II2-fix notes](#ii2-fix-notes) |
 | II3b | README benchmark sentence (after published results) | 0.10.1 | todo | | | |
 | Final | `npm test`, SKIPPED.md for absent suites, PR description | | todo | | | |
 
@@ -21,6 +22,46 @@ Checked 2026-12-13 against `origin/main` 0d28224.
 - `tests/version-docs.test.mjs` pins the current version (0.8.0) and must move with each release.
 - babysitter is first mentioned at `README.md:8` and already in `plugin.json` and `commands/help.md`; II3 step 3 narrows to a first-screen install block and a help check.
 - There is no `docs/` and no `bench/` directory yet.
+
+## II2-fix notes
+
+Owner asked on 2026-12-18 to fix the leaked helper scripts now. No API calls, no benchmark run.
+
+- **Cause:** by design. build.md (Phase A step 4, the review battery, Prove, the gate, Preview QA,
+  Phase D), ship.md (evidence), agents/codex-reviewer.md and forge-auto.js (EVIDENCE_RUNNER,
+  CODEX_RUNNER, PROVE_COPY, QA_SHIP_NOTE, the scope and qa:config prompts) all said to copy the helpers
+  into the repo's `scripts/` on first use. hooks/ and help.md had none (the guard hook already used
+  `${CLAUDE_PLUGIN_ROOT}`). There is no `skills/` directory.
+- **How the plugin root is referenced (checked, not guessed):** the Claude Code plugins reference
+  (code.claude.com/docs/en/plugins-reference, "Where each variable resolves", fetched 2026-12-18 for
+  2.1.351) says `${CLAUDE_PLUGIN_ROOT}` resolves "anywhere in the Markdown body" of skill, command and
+  agent content, and in hook commands (exported to hooks), and that the variables "aren't present in
+  the environment of commands Claude runs through the Bash tool". The Workflow page lists no variable
+  for workflow scripts and says the runtime has no environment or fs access, so `/forge:ship` passes
+  the substituted path as `args.pluginRoot`. Invocations are written `node "${CLAUDE_PLUGIN_ROOT}"/scripts/x`
+  (the docs' own quoting form; it keeps a path with spaces one word). The old `<this plugin>`
+  placeholders were a guess for the model to resolve; they are replaced too.
+- **Preview QA decision: no exception.** Nothing in CI runs `forge-qa*.mjs`: the QA agent runs it locally
+  against the pushed preview, Playwright is resolved from the target repo through `createRequire` at
+  `--cwd`, and the qa:config prompt already allowed running the plugin's copy with `--cwd`. So Forge adds
+  no files in any mode.
+- **Which copy wins:** the plugin's. Every command names the plugin path, and the lazy imports in
+  forge-evidence.mjs / forge-summary.mjs resolve beside the script, so a stale repo copy (AgenTeam has
+  some) is never run and is left in place (tested with throwing stale copies).
+- **Guard:** `forge-scope.sh --check-helpers <base>` in the fast gate of both arcs: added
+  `scripts/forge-*` / `scripts/gate-summary.sh` (committed since the merge-base, staged, or untracked)
+  fail it; pre-existing copies and Forge's own repo (`.claude-plugin/plugin.json` name `forge`) pass.
+- **Lockfile finding: not Forge.** The calibration's `package-lock.json` is a new 6,980-line file in a
+  pnpm repo, created by the harness's task install (`npm install --ignore-scripts … --before=2025-04-08`
+  in `bench/tasks/ufo-287/task.json`, run by `bench/lib/runner.mjs` before the session) and left
+  untracked; the arm's own report calls it a stray untracked file and did not commit it. It appears in
+  the diff because the container's diff step runs `git add -A -N .` first. The v1 diffs agree: the ufo
+  baselines (ufo-123, ufo-170) carry the same lockfile with no Forge involved; no non-ufo task has one.
+  Forge contains no `npm install` instruction. Harness-side, not fixed here (no further runs planned);
+  the grader's blinding already drops lockfiles.
+- **Not done:** no live `/forge:build` or `/forge:ship` run after the fix (no spending); the
+  `${CLAUDE_PLUGIN_ROOT}` substitution in command and agent text rests on the docs, not on an observed
+  session. The bench harness's copy counting (`unrelated files`) is unchanged.
 
 ## II2 open items
 
@@ -38,7 +79,7 @@ exception to the v2 key-source rule, for this one run.
 - Seen in the result: the change itself is 28 source + 50 test + 10 README lines, but the diff also
   carries ~2,040 lines of Forge's own scripts (`scripts/forge-*.mjs`, `forge-scope.sh`; scored as 6
   unrelated files), `.a5c/forge/` artifacts, and a regenerated `package-lock.json`. The leaked scripts
-  are a Forge defect to fix separately.
+  are a Forge defect to fix separately. **Fixed in II2-fix (2026-12-18)**, see [II2-fix notes](#ii2-fix-notes).
 - Harness gap seen: `mutationScore` is null with `noTestsAdded: true` although the arm extended
   `test/query.test.ts`; the mutation step counts only new test files. Not fixed (no further runs planned).
 
