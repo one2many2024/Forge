@@ -254,11 +254,13 @@ test('R8: commands/help.md Preview QA covers truncation, the Ignored Build Step 
 
 // ---------------------------------------------------------------- SKIPPED.md
 
-test('R8: SKIPPED.md is titled for 0.8.0 and says the node --test count', () => {
+// Retitled at the audit-gap-closure final step (disclosed test change): the title follows
+// plugin.json's version instead of pinning 0.8.0.
+test('R8: SKIPPED.md is titled for the current version and says the node --test count', () => {
   const title = SKIPPED.split('\n').find((l) => l.startsWith('# '))
   assert.ok(title, 'SKIPPED.md has a title')
-  assert.match(title, /0\.8\.0/)
-  assert.doesNotMatch(title, /0\.7\.0/)
+  assert.ok(title.includes(`Forge ${PLUGIN.version}`), `the title names Forge ${PLUGIN.version}`)
+  assert.doesNotMatch(title, /0\.[78]\.0/)
   assert.match(SKIPPED, /node --test/)
 })
 

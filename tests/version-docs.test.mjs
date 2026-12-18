@@ -220,11 +220,14 @@ test('R8: the CHANGELOG 0.7.0 entry carries the gstack "no measured gain" note a
 
 // ---------------------------------------------------------------- V5: SKIPPED.md (R13)
 
-test('R13: SKIPPED.md is retitled for 0.8.0', () => {
+// Retitled at the audit-gap-closure final step (disclosed test change): the title names the version
+// plugin.json carries now, not the 0.8.0 it was written for.
+test('R13: SKIPPED.md is retitled for the current version', () => {
   const title = SKIPPED.split('\n').find((l) => l.startsWith('# '))
   assert.ok(title, 'SKIPPED.md has a title')
-  assert.match(title, /0\.8\.0/)
-  assert.doesNotMatch(title, /0\.7\.0/)
+  assert.equal(PLUGIN.version, CURRENT)
+  assert.ok(title.includes(`Forge ${CURRENT}`), `the title names Forge ${CURRENT}`)
+  assert.doesNotMatch(title, /0\.[78]\.0/, 'no stale version in the title')
 })
 
 test('R13: SKIPPED.md has a table row for every suite the spec names that does not exist in Forge', () => {
