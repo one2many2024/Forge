@@ -24,7 +24,7 @@ If the task portion is empty, ask the user for the task prompt and stop.
 - **Unattended marker (destructive-command guard).** No one is present to answer the guard's
   "ask" prompts during ship, so the guard turns every ask into a deny while a fresh marker exists.
   **Before you invoke the Workflow**, run
-  `node "<this plugin>/scripts/forge-guard.mjs" --mark-unattended` and keep the printed
+  `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-guard.mjs --mark-unattended` and keep the printed
   `FORGE_UNATTENDED_RUN_ID`. The marker is `.a5c/forge/unattended`. It is git-ignored, and the
   guard ignores it once its mtime is over 6 hours old, which covers a crashed session.
   If that step exits non-zero (it exits 1 outside a git repo), or prints
@@ -33,13 +33,16 @@ If the task portion is empty, ask the user for the task prompt and stop.
   leaves the guard's asks with nobody to answer them.
   `forge-auto.js` never touches it; this command owns it.
 - **Agent-name check first.** In the main loop (the Workflow has no fs), run
-  `node "<this plugin>/scripts/forge-agents-check.mjs"` and show its output verbatim. It prints
+  `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-agents-check.mjs` and show its output verbatim. It prints
   one ⚠️ line per user or project agent that has the same name as a bundled Forge agent (the
   Workflow calls every bundled reviewer as `forge:<name>`, so that agent is not used by Forge),
   or `forge: no agent name clashes`. It always exits 0 and never blocks the run.
 - **Opt-in authorized.** This command's instructions explicitly authorize the `Workflow` tool.
-  Invoke the `Workflow` tool with `{ scriptPath: "<this plugin>/workflows/forge-auto.js",
-  args: { task: "<the task prompt>", baseBranch: "main", codex: "<FORGE_CODEX, default auto>" } }`.
+  Invoke the `Workflow` tool with `{ scriptPath: "${CLAUDE_PLUGIN_ROOT}/workflows/forge-auto.js",
+  args: { task: "<the task prompt>", baseBranch: "main", codex: "<FORGE_CODEX, default auto>", pluginRoot: "${CLAUDE_PLUGIN_ROOT}" } }`.
+  `pluginRoot` is how the Workflow names Forge's helper scripts: every helper runs from
+  `${CLAUDE_PLUGIN_ROOT}/scripts/` with the repo as its working directory; helpers are never copied
+  into the repo (the fast gate fails if the branch adds one).
   If the arguments carry `--no-prove`, strip it from the task and add `prove: { enabled: false }`
   to `args` (args.prove may also carry `max` / `minScore`); otherwise the Workflow reads `prove.*`
   from `.a5c/forge.json` itself through its `prove:config` agent.
@@ -60,11 +63,10 @@ If the task portion is empty, ask the user for the task prompt and stop.
   Resolve, at most one re-run, verify-head, evidence re-run), and the PR is marked ready only
   after QA, with a green gate. The Workflow reads that config itself; there are no new args.
 - **Evidence-backed PR.** With no human present, the frozen requirements come from the repo's
-  acceptance spec or the task prompt only (`node scripts/forge-evidence.mjs freeze`, never
+  acceptance spec or the task prompt only (`node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-evidence.mjs freeze`, never
   `--plan-file`, never `--force`); any `plan`-origin row is shown as *agent-added*. The
   implementer records only *where* each proof is in `.a5c/forge/evidence.json`. After the gate,
-  `scripts/forge-evidence.mjs` (copied into the repo's `scripts/` on first use, like the other
-  helpers) re-runs every proof, computes the status and renders the Evidence section into the
+  `forge-evidence.mjs` (run from the plugin, like every Forge helper) re-runs every proof, computes the status and renders the Evidence section into the
   repo's own PR template. The evidence task is **pinned to the working branch exactly like the
   gate** (`--branch <branch>`; the result reports the branch it measured); a mismatch forces
   every row to ⚠️ open. The gap-audit marks a requirement ✅ only if its evidence row is ✅.
@@ -76,7 +78,7 @@ If the task portion is empty, ask the user for the task prompt and stop.
   raw → confirmed findings and plan objections.
 - **After it returns** — **first, on every outcome** (success, error, budget/agent-cap abort, or
   a user abort / `TaskStop`), run
-  `node "<this plugin>/scripts/forge-guard.mjs" --clear-unattended <FORGE_UNATTENDED_RUN_ID>`.
+  `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-guard.mjs --clear-unattended <FORGE_UNATTENDED_RUN_ID>`.
   It removes only this run's line from the marker (one line per active run), and deletes the
   file only when no other run is left in it, so a concurrent ship run keeps its protection.
   If the clear step exits non-zero, report that failure loudly to the user with its stderr line (code and path) and say
@@ -87,7 +89,7 @@ If the task portion is empty, ask the user for the task prompt and stop.
   from this plugin's `scripts/` (the Workflow can't do fs; the main loop runs it), passing the
   workflow's reported `budget.spent()` target for the verdict:
   ```
-  node "<this plugin>/scripts/forge-summary.mjs" --base main --budget <the +budget, if any> --codex-lens '<the workflow result's codexLens as JSON>'
+  node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-summary.mjs --base main --budget <the +budget, if any> --codex-lens '<the workflow result's codexLens as JSON>'
   ```
   Print its output **verbatim** — the per-phase/per-step token table (from the session
   transcript's per-agent `subagent_tokens` + main-loop `usage`), the rule-based

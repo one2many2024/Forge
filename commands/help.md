@@ -242,6 +242,11 @@ never blocks; otherwise you see `Product challenge skipped: <reason>`. Turn it o
 `TOUCHES_PERF` / `TOUCHES_UI` and the repo signals `HAS_RTL` / `HAS_I18N` (tracked files only,
 never `node_modules`).
 
+Forge's helper scripts run from the plugin's own `scripts/` (`${CLAUDE_PLUGIN_ROOT}/scripts/`),
+with your repo as the working directory. Forge never adds them to your repo, and a copy your repo
+already holds is never run. `forge-scope.sh --check-helpers <base>` runs in the fast gate and fails
+when a branch adds one.
+
 ## Prerequisite
 `build` needs the **babysitter** plugin (`claude plugin install --scope user
 babysitter@a5c.ai`, then restart). `ship` needs the `Workflow` tool available in the session.

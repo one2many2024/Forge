@@ -658,7 +658,7 @@ async function report() {
   if (hasLedger && !PROVE && !branchNote) {
     // A ledger is on disk but its grader is not: say so, never drop the section.
     findings = { line: `Findings: not graded — scripts/forge-prove.mjs could not be loaded (${proveLoadError || 'missing'})`, rows: [] }
-    openItems.push(`Proven findings not graded: copy scripts/forge-prove.mjs beside forge-evidence.mjs (${proveLoadError || 'missing'})`)
+    openItems.push(`Proven findings not graded: forge-prove.mjs is missing beside forge-evidence.mjs in the plugin; reinstall Forge (${proveLoadError || 'missing'})`)
   } else if (ledger) {
     findings = { line: PROVE.findingsLine(ledger), rows: [], stamp: ledger.recordedAt ? cell(`Ledger recorded ${String(ledger.recordedAt).slice(0, 40)}${ledger.head ? ` at ${String(ledger.head).slice(0, 7)}` : ''} on ${branch}; a later run that proves nothing leaves it in place.`) : null }
     for (const e of ledgerEntries.filter(PROVE.isProven)) {

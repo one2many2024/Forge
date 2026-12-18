@@ -7,11 +7,10 @@ tools: Read, Bash
 You are a thin FORWARDER, not a reviewer. Review ONLY the change under discussion — by handing
 it to the cross-model runner exactly once. Form no opinion of your own.
 
-Run once, from the target repo root (copy `forge-codex-review.mjs` and its two
-`forge-codex-review.schema.*.json` files from this plugin's `scripts/` into the repo's `scripts/`
-first if absent):
+Run once, from the target repo root. The runner and its two schema files stay in this plugin's
+`scripts/` (it finds the schemas next to itself); never put them in the repo:
 
-`node scripts/forge-codex-review.mjs --mode review --base <base branch> --files-from <scope file>`
+`node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-codex-review.mjs --mode review --base <base branch> --files-from <scope file>`
 
 The scope file is the changed-file list you were given, one path per line. The script picks the
 backend itself from `FORGE_CODEX` (auto → Codex CLI, else OpenAI API, else unavailable), always

@@ -30,12 +30,26 @@
 # (parsed with node; without node the override is ignored with a stderr warning).
 #
 # Exit: 0 on success (an empty set is a valid answer). Diagnostics go to stderr.
+#
+# Helper check (run in the fast gate of both arcs):
+#   bash forge-scope.sh --check-helpers [base-ref]
+# Forge's helpers run from the plugin's own directory and never belong in the target repo. This
+# lists the Forge helpers the branch ADDS (committed since the merge-base, staged, or untracked):
+# scripts/forge-* and scripts/gate-summary.sh. Copies committed before the branch are left alone,
+# and Forge's own repo (.claude-plugin/plugin.json "name": "forge") is exempt. Prints
+# FORGE_HELPERS_ADDED=<n> and one path per line; exit 1 when n > 0, else 0.
 
 set -uo pipefail
 
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "forge-scope: not inside a git work tree" >&2
   exit 1
+fi
+
+CHECK_HELPERS=0
+if [ "${1:-}" = "--check-helpers" ]; then
+  CHECK_HELPERS=1
+  shift
 fi
 
 BASE="${1:-main}"
@@ -48,6 +62,31 @@ if ! git rev-parse --verify --quiet "$BASE" >/dev/null 2>&1; then
     echo "forge-scope: base ref '$BASE' not found (local or origin); using working-tree changes only" >&2
     BASE=""
   fi
+fi
+
+if [ "$CHECK_HELPERS" = "1" ]; then
+  TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  ADDED=""
+  if [ -n "$TOP" ] && [ -f "$TOP/.claude-plugin/plugin.json" ] \
+     && grep -qE '"name"[[:space:]]*:[[:space:]]*"forge"' "$TOP/.claude-plugin/plugin.json"; then
+    echo "forge-scope: this is Forge's own repo; its scripts/ are its source, not copies" >&2
+  else
+    ADDED="$(
+      {
+        if [ -n "$BASE" ]; then git diff --name-only --diff-filter=A "$BASE"...HEAD 2>/dev/null; fi
+        git diff --name-only --diff-filter=A HEAD 2>/dev/null
+        git ls-files --others --exclude-standard 2>/dev/null
+      } | grep -E '^scripts/(forge-[^/]+|gate-summary\.sh)$' | sort -u
+    )"
+  fi
+  N="$(printf '%s\n' "$ADDED" | sed '/^$/d' | wc -l | tr -d ' ')"
+  printf 'FORGE_HELPERS_ADDED=%s\n' "$N"
+  printf '%s\n' "$ADDED" | sed '/^$/d'
+  if [ "$N" != "0" ]; then
+    echo "forge-scope: this branch adds Forge's own helper scripts to the repo. Forge runs them from the plugin's directory; delete these copies (git rm the committed ones) and never commit them." >&2
+    exit 1
+  fi
+  exit 0
 fi
 
 # Collect three sources of change and union them:

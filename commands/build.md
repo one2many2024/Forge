@@ -22,7 +22,7 @@ phases). If `babysitter:babysit` is not installed, tell the user to install it a
 `claude plugin marketplace add a5c-ai/babysitter` then
 `claude plugin install --scope user babysitter@a5c.ai` (restart, then re-run `/forge:build`).
 Then run the agent-name check from this plugin's `scripts/` and show its output verbatim:
-`node "<this plugin>/scripts/forge-agents-check.mjs"`. It prints one ⚠️ line per user or project
+`node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-agents-check.mjs`. It prints one ⚠️ line per user or project
 agent that has the same name as a bundled Forge agent (Forge calls `forge:<name>`, so that agent
 is not used by Forge), or `forge: no agent name clashes`. It always exits 0 and never blocks.
 
@@ -58,7 +58,7 @@ is not used by Forge), or `forge: no agent name clashes`. It always exits 0 and 
   prose. Encode these as the process's own tasks, not as afterthoughts.
 - **Evidence-backed PR: the agent declares where proof is, the script computes status.**
   Requirements are frozen at plan approval (`.a5c/forge/requirements.json`); agents only ever
-  record *where* each proof lives (`.a5c/forge/evidence.json`), and `scripts/forge-evidence.mjs`
+  record *where* each proof lives (`.a5c/forge/evidence.json`), and `forge-evidence.mjs`
   re-runs every proof and computes ✅ / ❌ / ⚠️ / ⏭. Never type a status yourself, never edit a
   test or `requirements.json` to change a result.
 - This command is user-global: if the repo lacks a given gate (Supabase checks, RALPH,
@@ -90,19 +90,21 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    Use `kind: 'shell'` for deterministic gates (tsc/lint/tests/grep) and `kind: 'agent'`/
    `'skill'` for reasoning/review; never `kind: 'node'`.
 4. **Bake the arc into the process:** read-before-write; TDD-first where a spec exists; a
-   **`scripts/forge-scope.sh` precompute** task (changed-file set + `TOUCHES_*` flags) feeding
+   **`forge-scope.sh` precompute** task (changed-file set + `TOUCHES_*` flags) feeding
    a **token-conscious parallel pre-commit review battery** (diff-scoped reviewers, compact
    structured findings, always-on `code`/`security`/`typescript` + flag-gated domain
    specialists); a human design-gate breakpoint after the core design; the full gate **run
-   through `scripts/gate-summary.sh`** (pass / failing-excerpt only); a final sign-off
-   breakpoint; commit/push/PR-never-merge + migration comment. Copy the helper scripts from
-   this plugin into the repo's `scripts/` on first use so the arc calls committed, portable
-   copies — `forge-scope.sh` + `gate-summary.sh` for the process's own tasks,
-   `forge-codex-review.mjs` + its two `forge-codex-review.schema.*.json` files for the optional
+   through `gate-summary.sh`** (pass / failing-excerpt only); a final sign-off
+   breakpoint; commit/push/PR-never-merge + migration comment. Forge's helpers run from this
+   plugin, with the repo as the working directory:
+   `node "${CLAUDE_PLUGIN_ROOT}"/scripts/<helper>.mjs` or `bash "${CLAUDE_PLUGIN_ROOT}"/scripts/<helper>.sh`
+   — `forge-scope.sh` + `gate-summary.sh` for the process's own tasks, `forge-codex-review.mjs` (its two schema files sit next to it) for the optional
    cross-model lens, `forge-evidence.mjs` for the frozen requirements and the PR's Evidence
-   section, and `forge-summary.mjs` for the closing run-summary (Phase D).
+   section, `forge-prove.mjs`, `forge-qa.mjs`, and `forge-summary.mjs` for the closing
+   run-summary (Phase D). They are never put in the repo, and a copy the repo already holds is
+   never run: the process tasks name the plugin's path. The fast gate fails if the branch adds one.
 5. **Cross-model plan challenge (optional, fail-open).** Unless `FORGE_CODEX=off`, write the plan
-   to a temp file and run `node scripts/forge-codex-review.mjs --mode plan --plan-file <file>`. It
+   to a temp file and run `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-codex-review.mjs --mode plan --plan-file <file>`. It
    picks the backend itself (Codex CLI if installed and logged in, else the OpenAI API if
    `OPENAI_API_KEY` is set), always exits 0 and prints one JSON envelope. With `status: "ok"`,
    show a **"Cross-model objections (<backend>)"** block next to the reuse-audit block, one line
@@ -124,7 +126,7 @@ Invoke the **babysitter:babysit** skill (Skill tool) in plan-only mode for this 
    not pick what it is graded against. Write the task prompt verbatim to a temp file and the
    PLAN's own additions (if any) as a list to another, then run:
    ```
-   node scripts/forge-evidence.mjs freeze --base <base> --prompt-file <task file> [--plan-file <plan additions>]
+   node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-evidence.mjs freeze --base <base> --prompt-file <task file> [--plan-file <plan additions>]
    ```
    Source priority is built in: the repo's acceptance spec when one applies
    (`acceptance/*.acceptance.json`, or `.a5c/forge.json` → `acceptanceGlob`; pass
@@ -164,9 +166,9 @@ completion proof, applying the arc at every phase:
   `SKIPPED.md`). If you mutation-verified a test, add an `@mutation-verified` comment block naming
   it in the test file.
 - **Mandatory parallel pre-commit review battery** the moment implementation is complete.
-  First compute the scope **once** by running the forge helper `scripts/forge-scope.sh`
-  (shipped with this plugin — copy it into the target repo's `scripts/` on first use so the
-  process calls the committed, portable copy). It emits the changed-file set plus five diff
+  First compute the scope **once** by running the forge helper
+  `bash "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-scope.sh <base>` (it runs from this plugin, never
+  from the repo). It emits the changed-file set plus five diff
   flags, `TOUCHES_DB` / `TOUCHES_API` / `TOUCHES_AUTH` / `TOUCHES_PERF` / `TOUCHES_UI`, and two
   repo signals, `HAS_RTL` / `HAS_I18N`. The signals describe the repo, not the diff
   (`.a5c/forge.json` → `ui.rtl` / `ui.i18n` overrides their detection). Pass the file set to
@@ -194,8 +196,8 @@ completion proof, applying the arc at every phase:
   (cite file:line) rather than "fixing" non-bugs. If a `forge:<name>` agent type isn't
   installed, fall back to `general-purpose` with the same review lens — never skip the review.
 <!-- forge-prove:start -->
-- **Proven findings (0.9.0): Review → Prove → Verify → Resolve.** Run `node scripts/forge-prove.mjs config --reset`
-  (copy `scripts/forge-prove.mjs` from this plugin into the repo's `scripts/` on first use). It
+- **Proven findings (0.9.0): Review → Prove → Verify → Resolve.** Run `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-prove.mjs config --reset`
+  (from this plugin, like every Forge helper). It
   reads `.a5c/forge.json` → `prove`. With `prove.enabled` set to false the 0.8.0 order is unchanged
   (verify every finding with skeptics, then resolve): ignore this block. Otherwise, before the
   skeptics vote:
@@ -209,7 +211,7 @@ completion proof, applying the arc at every phase:
      finding; its failing assertion's message (not the test name) contains `FORGE-PROOF:<id>`. For
      code that is new on the branch (a file, function or method) it adds a sanity case that passes now. It writes `{id, finding, test: {file, name}, cmd, sanityCmd, score, scoreReason}`
      to `.a5c/forge/prove/<id>.input.json` with the file-write tool, then runs
-     `node scripts/forge-prove.mjs run --input .a5c/forge/prove/<id>.input.json --base <base>`. The
+     `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-prove.mjs run --input .a5c/forge/prove/<id>.input.json --base <base>`. The
      script runs the test twice on the head (both must be assertion failures on the marker, not
      import or setup errors), then the control: the test at the base commit must pass, or, for new
      code, the sanity case must pass. It records `proven`, `not reproduced` or `invalid test`, runs
@@ -219,12 +221,12 @@ completion proof, applying the arc at every phase:
      `prove.minScore` (default 3) it is `set aside (proven, low value)` and listed, not fixed.
   4. **Verify** the rest with skeptics exactly as above; a proven finding is not voted on.
   5. **Resolve.** For each proven finding, fix the cause (never edit the proof test), commit, and
-     run `node scripts/forge-prove.mjs check-fix --id <id>`: the unchanged proof test must pass.
+     run `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-prove.mjs check-fix --id <id>`: the unchanged proof test must pass.
      Then a **fix-breaker** subagent asks: does it fix the class, what did it break nearby, does the
      test still test the bug? It may add one failing test. Allow one repair round, then
      `proven, fix failed` is an open item. Passing proof tests stay in the PR as regression tests
      (keep one per bug). Finally write every finding's path and votes to a JSON file with the
-     file-write tool and run `node scripts/forge-prove.mjs record --input <file>`; the Evidence
+     file-write tool and run `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-prove.mjs record --input <file>`; the Evidence
      section then shows a row per proven finding and the run summary its `Findings:` line.
 <!-- forge-prove:end -->
 - **Human breakpoints** (never auto-approve; SendUserFile any composites/artifacts to review):
@@ -236,33 +238,35 @@ completion proof, applying the arc at every phase:
   spec in `playwright.config.ts` or it silently never runs. Root-cause pre-existing failures
   (verify with `git log <base>..<head>` before blaming your change); a `page.route()` mock
   never intercepts a server component's direct DB read — control the DB row instead. Run each
-  gate through the forge helper `scripts/gate-summary.sh "<label>" "<command>"` (shipped with
-  this plugin — copy into the target repo's `scripts/` on first use) which emits only `PASS` or
+  gate through the forge helper `bash "${CLAUDE_PLUGIN_ROOT}"/scripts/gate-summary.sh "<label>" "<command>"`
+  (from this plugin) which emits only `PASS` or
   the exit code + grep'd failing lines, so kilobytes of green log never enter context — full
-  output surfaces only for a gate that actually fails.
+  output surfaces only for a gate that actually fails. The fast gate also runs
+  `bash "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-scope.sh --check-helpers <base>`, which fails when
+  the branch adds Forge's own helper scripts to the repo: delete them, never commit them.
 - **Migrations:** additive / `IF NOT EXISTS` / no downtime; verify RLS deny-by-default,
   least-privilege grants, and atomicity; apply to prod only when the user directs it or repo
   convention requires; then `gen:types`, remove any temporary `.rpc` cast, and run the
   env-gated live-boundary tests (local `supabase start`, never the prod project for
   write-bearing specs).
 - **Evidence task (`kind: 'shell'`)** after the full gate and before the final sign-off:
-  `node scripts/forge-evidence.mjs --base <base> --branch <working branch>`. It re-runs every
+  `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-evidence.mjs --base <base> --branch <working branch>`. It re-runs every
   declared proof (named tests through the repo's own runner, commands with no shell), computes
   the status, labels proof strength, checks CI on the PR head and writes
   `.a5c/forge/evidence.md`, `.a5c/forge/pr-body.md` and `.a5c/forge/evidence.result.json`. It
   always exits 0 — it reports, it doesn't block. Show its table at the final sign-off breakpoint.
 <!-- forge-qa:start -->
-- **Preview QA (opt-in).** Run `node scripts/forge-qa.mjs config`; only `"enabled": true` turns
+- **Preview QA (opt-in).** Run `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs config`; only `"enabled": true` turns
   it on. When QA is disabled, ignore this block: the 0.7.0 order is unchanged. When it is
   enabled, this order replaces the sign-off-before-push order above (no preview exists before the
-  push). Copy `scripts/forge-qa*.mjs` from this plugin into the repo's `scripts/` and commit them.
+  push). `forge-qa.mjs` runs from this plugin like every Forge helper; nothing is added to the repo.
   1. Push the named branch and open the **draft PR** right after the evidence task.
-  2. `node scripts/forge-qa.mjs resolve --sha <full HEAD sha>`. It writes the local
+  2. `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs resolve --sha <full HEAD sha>`. It writes the local
      `.a5c/forge/qa.resolve.json`, which is never committed. On a skip, run
-     `node scripts/forge-qa.mjs open-items`, commit `SKIPPED.md` and `.a5c/forge/qa.result.json`,
+     `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs open-items`, commit `SKIPPED.md` and `.a5c/forge/qa.result.json`,
      push, and go to step 6. A skip is ⚠️ with its reason, never a pass.
-  3. `node scripts/forge-qa.mjs routes --base <base> --out .a5c/forge/qa.routes.json`, then
-     `node scripts/forge-qa.mjs run --url <url> --routes-file .a5c/forge/qa.routes.json --sha <resolve's sha>`
+  3. `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs routes --base <base> --out .a5c/forge/qa.routes.json`, then
+     `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs run --url <url> --routes-file .a5c/forge/qa.routes.json --sha <resolve's sha>`
      (run requires `--sha`; both refuse a path outside `--cwd`). `.a5c/forge/qa.routes.json` is
      local and never committed, like `qa.resolve.json`.
   4. Verify QA findings with skeptics like reviewer findings: the top 8 by severity, LOW included,
@@ -274,7 +278,7 @@ completion proof, applying the arc at every phase:
      ones (route, viewport and screenshot cited; never edit tests), commit and push. QA then gets
      at most one re-run (resolve → run → Verify), and there is no second Resolve.
   5. Commit only the QA artifacts (`docs/pr/<slug>/qa/*.png`, `.a5c/forge/qa.result.json`), push,
-     then `node scripts/forge-qa.mjs verify-head --tested <testedSha>`. If it is not ok and the
+     then `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs verify-head --tested <testedSha>`. If it is not ok and the
      re-run is unused, re-run once and check again.
   6. Re-run the evidence script after the QA push and update the PR body from `pr-body.md`.
   7. At the final sign-off breakpoint show the evidence table and `forge-qa.mjs table` together.
@@ -326,11 +330,10 @@ Run the shipped meter and print its output **verbatim** as the final block — d
 tokens by hand or rewrite it as prose:
 
 ```
-node scripts/forge-summary.mjs --base <baseBranch>
+node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-summary.mjs --base <baseBranch>
 ```
 
-(`scripts/forge-summary.mjs` was copied into the repo in Phase A; if it is missing, run it from
-this plugin's `scripts/` directory instead. Pass the same `--base` used for the diff.) It reads
+(It runs from this plugin, like every Forge helper. Pass the same `--base` used for the diff.) It reads
 the authoritative on-disk meter — the Claude Code session transcript, which records per-turn
 `usage` for the orchestration loop and every subagent's `subagent_tokens` — and prints:
 

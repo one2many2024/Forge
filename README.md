@@ -148,7 +148,7 @@ The review question moves from "does it work?" to "is the proof convincing?". Tw
 2. **Repo-agnostic.** Forge detects what a repo has, degrades gracefully, and never overwrites the
    repo's own PR template.
 
-**Freeze (plan approval).** `node scripts/forge-evidence.mjs freeze` writes
+**Freeze (plan approval).** `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-evidence.mjs freeze` writes
 `.a5c/forge/requirements.json`: from the repo's acceptance spec when one applies
 (`acceptance/*.acceptance.json`, configurable via `.a5c/forge.json` → `acceptanceGlob`), ids and
 text verbatim; otherwise the task prompt's Definition of Done list, verbatim. Plan additions get
@@ -165,7 +165,7 @@ first commit.
   "R4": { "type": "manual",  "reason": "needs a production billing toggle" } }
 ```
 
-**Report (after the gate).** `node scripts/forge-evidence.mjs --base main --branch <working branch>`
+**Report (after the gate).** `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-evidence.mjs --base main --branch <working branch>`
 re-runs every runnable proof with `shell: false` (Jest `-t`, Vitest `-t`, Playwright `-g`,
 `node --test --test-name-pattern`, detected from `package.json`; a repo's own
 `npm run verify:acceptance` JSON report is used instead when it exists) and computes:
@@ -327,7 +327,7 @@ Skips the workflow decides itself (`branch unknown`, `agent/budget ceiling`, `QA
 count like an agent failure: QA never reached the preview, so they DO keep the PR draft.
 An agent failure is not a skip: a QA agent that throws or returns nothing ends QA with
 `QA agent <label> failed` and the PR stays draft, with a PR comment giving the reason. In build,
-the evidence table and `node scripts/forge-qa.mjs table` are shown together at the final sign-off,
+the evidence table and `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs table` are shown together at the final sign-off,
 and `gh pr ready` runs after it.
 
 **SHA binding.** QA only tests a preview built from the PR head SHA. A successful GitHub deployment
@@ -368,7 +368,7 @@ finding under "Refuted QA findings". A refuted finding that returns on the re-ru
 signature (type + origin + message + route + viewport) stays refuted; refuting one occurrence
 never clears the same error on another route or viewport.
 
-**verify-head.** `node scripts/forge-qa.mjs verify-head --tested <sha>` gates ready: the tested SHA
+**verify-head.** `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs verify-head --tested <sha>` gates ready: the tested SHA
 must be an ancestor of HEAD, and the diff since it may touch only QA's own artifacts
 (`docs/pr/<branch-slug>/qa/*.png`, `.a5c/forge/qa.result.json`, `evidence.md`,
 `evidence.result.json`, `pr-body.md`, `gaps.md`). Anything else re-runs QA (still at most once)
@@ -705,8 +705,21 @@ Repo signals describe the repo, not the diff. They read tracked files only (`git
 
 ## Helper scripts
 
-Portable, dependency-free scripts the arc copies into the target repo's `scripts/` (build) or runs
-from the plugin (ship):
+Portable, dependency-free scripts. In both arcs they run from the plugin's own directory,
+`${CLAUDE_PLUGIN_ROOT}/scripts/` (Claude Code substitutes the plugin's install path into Forge's
+command and agent text; `/forge:ship` passes it to the Workflow as `args.pluginRoot`), with the
+target repo as the working directory. Each script finds its siblings (the codex schemas, the
+modules it imports) next to itself, and reads and writes only the repo it runs in.
+
+**Forge adds no files of its own to your repo, and your PR never contains them.** Until 0.10.0 the
+prompts copied these scripts into the repo's `scripts/` "on first use", so they ended up in the
+PR. Copies already committed in the target repo by an earlier Forge are left alone and never run:
+every command names the plugin's path, so the plugin's version wins and behaviour matches the
+installed plugin. Delete those copies whenever you like. As a safety net, the fast gate of both
+arcs runs `bash "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-scope.sh --check-helpers <base>`, which fails
+when the branch adds `scripts/forge-*` or `scripts/gate-summary.sh` (committed, staged or
+untracked) to a repo that is not Forge itself. The `.a5c/forge/` run artifacts are intentional
+and stay.
 
 - **`forge-scope.sh`** — computes the changed-file set + the `TOUCHES_DB/API/AUTH/PERF/UI` diff
   flags that scope the review battery and gate its conditional lenses, plus the `HAS_RTL` /
