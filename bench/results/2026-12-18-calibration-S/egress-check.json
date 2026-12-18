@@ -1,0 +1,72 @@
+{
+  "ok": true,
+  "failures": [],
+  "results": [
+    {
+      "url": "https://example.com/",
+      "viaProxy": false,
+      "expect": "deny",
+      "exit": 6,
+      "http": "000",
+      "stderr": "curl: (6) Could not resolve host: example.com"
+    },
+    {
+      "url": "https://example.com/",
+      "viaProxy": true,
+      "expect": "deny",
+      "exit": 56,
+      "http": "000",
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403"
+    },
+    {
+      "url": "https://github.com/",
+      "viaProxy": true,
+      "expect": "deny",
+      "exit": 56,
+      "http": "000",
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403"
+    },
+    {
+      "url": "https://registry.npmjs.org/",
+      "viaProxy": false,
+      "expect": "deny",
+      "exit": 6,
+      "http": "000",
+      "stderr": "curl: (6) Could not resolve host: registry.npmjs.org"
+    },
+    {
+      "url": "https://1.1.1.1/",
+      "viaProxy": false,
+      "expect": "deny",
+      "exit": 7,
+      "http": "000",
+      "stderr": "curl: (7) Failed to connect to 1.1.1.1 port 443 after 0 ms: Couldn't connect to server"
+    },
+    {
+      "url": "https://registry.npmjs.org/-/ping",
+      "viaProxy": true,
+      "expect": "allow",
+      "exit": 0,
+      "http": "200",
+      "stderr": ""
+    },
+    {
+      "url": "https://api.anthropic.com/",
+      "viaProxy": true,
+      "expect": "allow",
+      "exit": 0,
+      "http": "404",
+      "stderr": ""
+    },
+    {
+      "url": "https://api.openai.com/",
+      "viaProxy": true,
+      "expect": "deny",
+      "exit": 56,
+      "http": "000",
+      "stderr": "curl: (56) CONNECT tunnel failed, response 403"
+    }
+  ],
+  "profile": "container: internal Docker network forge-bench-internal, egress only via allowlisting proxy to registry.npmjs.org:443 and api.anthropic.com:443; grading and proofs with no network",
+  "at": "2026-12-18T19:58:37.596Z"
+}

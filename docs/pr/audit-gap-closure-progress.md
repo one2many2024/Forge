@@ -24,6 +24,24 @@ Checked 2026-12-13 against `origin/main` 0d28224.
 
 ## II2 open items
 
+**2026-12-18, owner decisions: no full paired run; one calibration run on the existing key.** The owner
+decided not to fund the ~$90–230 paired run and asked for one small-task Forge calibration run, capped
+at $20 in total, on the **existing Anthropic key rather than a benchmark-only key** ("no complications,
+configuration, or dead code"). No code changed: at launch the existing keys were loaded through
+AgenTeam's with-env-local helper and passed to the runner as the `FORGE_BENCH_*` variables (the OpenAI
+key only satisfies the presence check; `run.mjs` never sends it). This is a disclosed, owner-approved
+exception to the v2 key-source rule, for this one run.
+- Result (`bench/results/2026-12-18-calibration-S/`): ufo-287, Forge arm only, **completed** (Forge's
+  own Workflow state), **$4.48, 14.1 min**, one session, model claude-opus-5-5; hidden tests pass,
+  5/5 frozen edge tests pass, 0 security findings introduced. Egress re-verified before spend. Not
+  graded (no grader run; nothing is published).
+- Seen in the result: the change itself is 28 source + 50 test + 10 README lines, but the diff also
+  carries ~2,040 lines of Forge's own scripts (`scripts/forge-*.mjs`, `forge-scope.sh`; scored as 6
+  unrelated files), `.a5c/forge/` artifacts, and a regenerated `package-lock.json`. The leaked scripts
+  are a Forge defect to fix separately.
+- Harness gap seen: `mutationScore` is null with `noTestsAdded: true` although the arm extended
+  `test/query.test.ts`; the mutation step counts only new test files. Not fixed (no further runs planned).
+
 **2026-12-17, second round (owner: "quality of the result"): stopped at the calibration breakpoint.**
 Protocol v2 `bench/PROTOCOL.md`, SHA-256 **`317125bfe4a96fd3b3a5988ea98aeddbda315a275da9092b3bf1e233416c1509`**,
 committed in 39d417e before any v2 run; every v2 result line carries it as `protocolHash` with
