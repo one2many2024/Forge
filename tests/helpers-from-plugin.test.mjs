@@ -38,17 +38,21 @@ const PLUGIN_VAR = '"${CLAUDE_PLUGIN_ROOT}"/scripts/'
 
 // ── shared text checks ───────────────────────────────────────────────────────
 const HELPER_REF = /forge-[a-z-]+\.(?:mjs|sh|json)|forge-[a-z-]+\*\.mjs|gate-summary\.sh|scripts\/forge-|helper scripts?|helpers?\b/i
-const COPY = /\bcop(?:y|ies|ied|ying)\b/i
-const NEGATED = /\b(?:never|not|no|nothing)\b[^.]{0,60}\bcop(?:y|ies|ied|ying)\b|\bcop(?:y|ies|ied|ying)\b[^.]{0,20}\bnothing\b/i
+// A copy verb whose destination is the repo or a scripts/ dir ("copied from the evidence result" is not one).
+// A "." inside a file name (forge-qa*.mjs) does not end the span; a "." before whitespace does.
+const IN = (n) => `(?:[^.]|\\.(?=\\S)){0,${n}}`
+const COPY = new RegExp(`\\bcop(?:y|ies|ied|ying)\\b${IN(160)}\\b(?:into|in|to)\\b${IN(40)}(?:repo|scripts/)`, 'i')
+const NEGATED = new RegExp(`\\b(?:never|not|no|nothing)\\b${IN(60)}\\bcop(?:y|ies|ied|ying)\\b|\\bcop(?:y|ies|ied|ying)\\b${IN(20)}\\bnothing\\b`, 'i')
 // Sentences that mention a helper and a copy verb without negating it.
 function copyInstructions(text) {
   return text.replace(/\n/g, ' ').split(/(?<=[.!?])\s+/)
     .filter((s) => HELPER_REF.test(s) && COPY.test(s) && !NEGATED.test(s))
 }
-// Every `node <x>forge-….mjs` / `bash <x>forge-scope.sh|gate-summary.sh`: returns the <x> prefixes.
+// Every `node <x>forge-….mjs` / `bash <x>forge-scope.sh|gate-summary.sh`: returns the <x> prefixes
+// (<x> may be a quoted root holding spaces, as "C:/Users/Some One/…"/scripts/).
 function invocationPrefixes(text) {
   const out = []
-  for (const m of text.matchAll(/\b(?:node|bash)\s+(\S*?)(forge-[a-z-]+\.(?:mjs|sh)|gate-summary\.sh)\b/g)) out.push({ prefix: m[1], file: m[2] })
+  for (const m of text.matchAll(/\b(?:node|bash)\s+("[^"\n]*"\/scripts\/|\S*?)(forge-[a-z-]+\.(?:mjs|sh)|gate-summary\.sh)\b/g)) out.push({ prefix: m[1], file: m[2] })
   return out
 }
 const DOC_FILES = ['commands/build.md', 'commands/ship.md', 'commands/help.md', 'README.md',
@@ -226,11 +230,15 @@ test('H4: forge-evidence, forge-prove and forge-qa run from the plugin write onl
 test('H4: the plugin copy wins — a stale helper committed in the repo is never loaded by the plugin\'s scripts', (t) => {
   const stale = 'throw new Error("STALE REPO COPY LOADED")\n'
   const dir = repo({ 'README.md': '# t\n', 'scripts/forge-qa-evidence.mjs': stale, 'scripts/forge-prove.mjs': stale,
-    '.a5c/forge.json': JSON.stringify({ qa: { enabled: true } }) })
+    '.a5c/forge.json': JSON.stringify({ qa: { enabled: true } }), '.a5c/forge/findings.json': '{}' })
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  put(dir, 'task.md', '## Requirements\n- R1: the app says hello\n')
+  assert.equal(nodeRun('forge-evidence.mjs', ['freeze', '--base', 'main', '--prompt-file', path.join(dir, 'task.md')], dir).status, 0)
   const r = nodeRun('forge-evidence.mjs', ['--base', 'main', '--branch', 'feat', '--no-ci'], dir)
   assert.equal(r.status, 0, r.stderr)
-  const all = r.stdout + r.stderr + fs.readFileSync(path.join(dir, '.a5c', 'forge', 'evidence.md'), 'utf8')
+  const out = (f) => fs.readFileSync(path.join(dir, '.a5c', 'forge', f), 'utf8')
+  const all = r.stdout + r.stderr + out('evidence.md') + out('evidence.result.json')
+  assert.ok(!/no requirements\.json/.test(all), 'the report got past the requirements check')
   assert.ok(!/STALE REPO COPY|QA helpers missing|could not be loaded/.test(all), all.slice(0, 600))
 })
 

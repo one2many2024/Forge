@@ -30,6 +30,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { unplugPrompt } from './helpers/plugin-root-parity.mjs'
 import { planRuns, runAll, runOne, costFromTranscripts, claudeArgs, sessionEnv, sessionOutcome } from '../bench/lib/runner.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -248,7 +249,8 @@ test('R39: without args.bench every call equals 0.9.1', async (t) => {
   try { old = execFileSync('git', ['show', `${BASE_091}:workflows/forge-auto.js`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n') } catch { return t.skip(`git show ${BASE_091} unavailable`) }
   const a = await engine({ src: old })
   const b = await engine({})
-  assert.deepEqual(b.calls.map((c) => [c.label, c.prompt]), a.calls.map((c) => [c.label, c.prompt]))
+  // Disclosed (0.10.0 plugin-root fix): helper paths and the removed copy notes are normalised; see tests/helpers/plugin-root-parity.mjs.
+  assert.deepEqual(b.calls.map((c) => [c.label, unplugPrompt(c.prompt)]), a.calls.map((c) => [c.label, unplugPrompt(c.prompt)]))
 })
 
 test('R39: /forge:ship reads FORGE_BENCH from the environment only and says forge.json cannot set it', () => {

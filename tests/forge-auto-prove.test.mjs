@@ -35,6 +35,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { unplugPrompt } from './helpers/plugin-root-parity.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = fs.readFileSync(path.join(ROOT, 'workflows', 'forge-auto.js'), 'utf8').replace(/\r\n/g, '\n')
@@ -88,8 +89,10 @@ async function runEngine({ src = SRC, review = {}, proveConfig = ON, prove = () 
   const labels = calls.map((c) => c.label)
   return { result, calls, labels, logs, phases, at: (l) => labels.indexOf(l), prompt: (l) => (calls.find((c) => c.label === l) || {}).prompt || '' }
 }
-const strip = (r) => r.calls.filter((c) => c.label !== 'prove:config').map((c) => ({ label: c.label, prompt: c.prompt }))
-const exact = (r) => r.calls.map((c) => ({ label: c.label, prompt: c.prompt }))
+// Disclosed (0.10.0 plugin-root fix): prompts are compared through unplugPrompt, which maps helper paths and the
+// removed copy notes onto one form (tests/helpers/plugin-root-parity.mjs); every other byte is still compared.
+const strip = (r) => r.calls.filter((c) => c.label !== 'prove:config').map((c) => ({ label: c.label, prompt: unplugPrompt(c.prompt) }))
+const exact = (r) => r.calls.map((c) => ({ label: c.label, prompt: unplugPrompt(c.prompt) }))
 const MIXED = { 'code-reviewer': [F('HIGH', 7, 'tenant scope missing')], 'refactor-cleaner': [F('MEDIUM', 9, 'dead branch')] }
 
 // ── R17: phase order and parity with 0.8.0 ───────────────────────────────────

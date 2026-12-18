@@ -27,6 +27,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { withPluginRootEdits } from './helpers/plugin-root-parity.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
@@ -36,10 +37,14 @@ const END = '<!-- forge-qa:end -->'
 const BUILD = read('commands/build.md')
 const SHIP = read('commands/ship.md')
 
+// Disclosed (0.10.0 plugin-root fix): the old build.md gets exactly the plugin-root edits (helper paths, the
+// removed copy steps, the --check-helpers gate line; tests/helpers/plugin-root-parity.mjs) before the comparison.
 function baseFile(p) {
+  let text
   try {
-    return execFileSync('git', ['show', `${BASE_SHA}:${p}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n')
+    text = execFileSync('git', ['show', `${BASE_SHA}:${p}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n')
   } catch { return null }
+  return p === 'commands/build.md' ? withPluginRootEdits(text) : text
 }
 function qaBlock() {
   const s = BUILD.indexOf(START), e = BUILD.indexOf(END)
