@@ -21,6 +21,29 @@
 //
 // Requirement ids: H1 (no copy instruction), H2 (plugin-root invocations), H3 (Workflow pluginRoot),
 // H4 (runs from the plugin), H5 (leak guard), H6 (docs).
+//
+// @mutation-verified (2026-12-18, Windows; each mutation applied alone, the named tests run, the file restored
+// and the test passing again)
+// - build.md QA block: the old "Copy `scripts/forge-qa*.mjs` from this plugin into the repo's `scripts/` and commit
+//   them." put back: "H1: no command, agent, README or Workflow text tells anyone to copy…" failed. (It survived the
+//   first version of the detector, whose span could not cross the "." in "forge-qa*.mjs"; the span now can.)
+// - ship.md: the marker command back to `node "<this plugin>/scripts/forge-guard.mjs"`: "H2: every helper
+//   invocation in commands/*.md and agents/*.md…" failed.
+// - forge-auto.js: PROVE_RUNNER back to 'node scripts/forge-prove.mjs': "H3: with args.pluginRoot every helper
+//   command…" failed.
+// - forge-auto.js pluginRootOf: `$` dropped from the refused characters: "H3: a missing or shell-unsafe
+//   args.pluginRoot…" failed; the backslash-to-slash replace removed: "H3: a Windows plugin root…" failed.
+// - forge-auto.js gate prompt without `--check-helpers`: "H5: both arcs run the helper check…" failed.
+// - ship.md Workflow args without `pluginRoot`: "H3: /forge:ship starts the Workflow from the plugin root…" failed.
+// - forge-scope.sh --check-helpers: untracked files not listed, exit 0 on a leak: "H5: --check-helpers fails on an
+//   untracked, a staged and a committed helper…" failed each time; the Forge exemption matching another name, and
+//   `--diff-filter=A` dropped from the working-tree diff (modified pre-existing copies counted): "H5:
+//   --check-helpers passes for helpers committed before the branch…" failed each time.
+// - forge-evidence.mjs: the lazy import of forge-qa-evidence.mjs, then of forge-prove.mjs, resolved from the
+//   repo's scripts/ instead of beside the script: "H4: the plugin copy wins…" failed each time. (The QA mutation
+//   survived the first version of the test, which reported before any requirements were frozen and so never
+//   reached the QA lines; the test now freezes first and asserts it got past that check.)
+// - README: "and never run" removed from the committed-copies sentence: "H6: the README says…" failed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

@@ -7,6 +7,13 @@
 // and the fast gate also runs `forge-scope.sh --check-helpers`. These helpers apply exactly those
 // edits and nothing else, so every other byte is still compared. DISCLOSED test change: the parity
 // tests call them; their assertions are otherwise unchanged.
+//
+// @mutation-verified (2026-12-18, Windows; each applied alone, the parity tests run, restored)
+// - unplugPrompt made the identity: the R17 parity tests in forge-auto-prove.test.mjs failed (the edits are needed).
+// - an unrelated gate word changed in forge-auto.js ("PASS/failing-excerpt" -> "PASS or failing-excerpt"): the
+//   R17, R1 (QA disabled) and R39 parity tests still failed, so the normalisation hides only the plugin-root edits.
+// - an unrelated build.md word changed ("emits only `PASS`" -> "prints only `PASS`"): "R1: build.md with the
+//   forge-qa block removed equals the 0.7.0 build.md" still failed.
 
 // Workflow prompts: maps both the old and the new form onto one canonical text.
 export function unplugPrompt(p) {
