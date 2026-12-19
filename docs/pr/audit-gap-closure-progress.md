@@ -11,7 +11,7 @@ Plan: [audit-gap-closure-plan.md](audit-gap-closure-plan.md) · Spec: [`.a5c/pro
 | II2 | Value benchmark + per-run Value block | 0.10.0 | stopped at the calibration breakpoint (protocol v2 pre-registered, harness built and tested; calibration not run: benchmark keys absent) | 4d3481f (protocol), c1ce6d5 (RED), e6a92d2, 918f07d, b11d3d7, e446f2c, 61ae750, a2aede1, 3e82fb3 (pilot), 8d0da75; after the owner's 2026-12-17 scope: 9e68272 (amendment, before any run), 1ac8826 (hono-5693 removed; disclosed test change), 27e3b92 (RED), fb0c8cf (containers + egress allowlist), c8c4a17 (preliminary rules), a281c3f (directory checklist), 8589ab6, 02de170 (zero-spend key check), 4884fa8 (RED), da9e92f (API refusals = infra), 1e10052, 81617ab (`docs(bench): publish results 2026-12-17`); **protocol v2 (owner instructions 2026-12-17, second round):** bff823f (v1 superseded), 175c3b8 (RED), cf057f4 (disclosed test changes), bda4131, 63adfdf, ff0a37d, 5482f15 (48 frozen edge tests), 39d417e (protocol v2, before any run), 8951bf6 (mutation records), b06b5cb (v1 figures withdrawn), 61b5787 (zero-spend egress check of both networks), d65c1f8 (RED for review findings), 8e5c781 (review fixes), f6305fc (mutation records), this ledger commit | `npm test` 1152: 1144 pass, 8 skipped (the two Playwright files, and the published-results check, which skips while nothing is published), 0 fail; baseline 1092. v2 tests: bench-v2-keys 7, bench-v2-runs 10, bench-v2-blind 7, bench-v2-proof 7, bench-v2-protocol 7, bench-v2-human 4, bench-v2-analyze 9, bench-v2-quality 9 (60); 51 mutations recorded, all caught (three survived first; their tests were strengthened). Review battery: one code-review lens on the v2 harness (1 HIGH, 4 MEDIUM, 3 LOW), all fixed test-first. v1: $33.31 of $60 (pilot $13.69); v2: $0 spent | See [II2 open items](#ii2-open-items) |
 | II2-fix | Forge helpers run from the plugin, never copied into the target repo (owner, 2026-12-18) | 0.10.0 (unreleased; patched into its notes) | done | 98e28e8 (RED), bb33076 (disclosed parity normalisation + test refinements), daf11fa (fix), 2a31be5 (mutation records), this docs commit (CHANGELOG, ledger) | `npm test` 1167: 1159 pass, 8 skipped, 0 fail; baseline 1144 pass. New: helpers-from-plugin 15; 14 mutations on the new guards + 3 on the parity normalisation, all caught (2 survived the first test version; strengthened) | See [II2-fix notes](#ii2-fix-notes) |
 | II3b | README benchmark sentence (after published results) | 0.10.1 (not released) | deferred (owner, 2026-12-18: no full paired run funded, so it waits indefinitely) | this commit (README, DIRECTORY-SUBMISSION.md, CHANGELOG 0.10.0 say so, no figures) | docs only; bench-publish, bench-v2-analyze, directory-readiness and version-docs pass (41 pass, 1 skipped) | See [II3b notes](#ii3b-notes) |
-| Final | `npm test`, SKIPPED.md for absent suites, PR description | | todo | | | |
+| Final | `npm test`, SKIPPED.md for absent suites, PR description | | done (PR opened do-NOT-merge; CI once on the PR head) | 73b1b5e (II3b deferred), 7858ac1 (RED, disclosed title-test change), 7323727 (SKIPPED.md), ae966e9 (mutation records), this ledger commit | `npm test` 1167: 1159 pass, 8 skipped (7 Playwright integration tests run by CI browser-qa; 1 published-results check, nothing published), 0 fail; Windows, Node 24.13.0. Build, Lint, TypeCheck, RALPH: do not exist (SKIPPED.md); Supabase, Playwright, E2E: partly, mapped in SKIPPED.md. 2 mutations on the retitled tests, both caught | See [Final step notes](#final-step-notes) |
 
 ## Ground truth: differences from the spec (rule 4, code wins)
 
@@ -22,6 +22,22 @@ Checked 2026-12-13 against `origin/main` 0d28224.
 - `tests/version-docs.test.mjs` pins the current version (0.8.0) and must move with each release.
 - babysitter is first mentioned at `README.md:8` and already in `plugin.json` and `commands/help.md`; II3 step 3 narrows to a first-screen install block and a help check.
 - There is no `docs/` and no `bench/` directory yet.
+
+## Final step notes
+
+2026-12-18/19. Only `npm test` exists here, plus CI `browser-qa` for the two Playwright files. A skip
+is not a pass: SKIPPED.md lists each suite the final step names and why it is absent or partial.
+
+- **Disclosed test change:** the two SKIPPED.md title tests pinned 0.8.0; they now require the title to
+  name plugin.json's version (7858ac1 RED, 7323727 GREEN), mutation-verified (ae966e9).
+- **Not run on Linux locally** this time (the 0.8.0 branch was); CI runs `test` on ubuntu-latest.
+- **Not verified live:** the helper-path change (`${CLAUDE_PLUGIN_ROOT}`) in a real `/forge:build` or
+  `/forge:ship` session; the benchmark grader, security and mutation stages end to end. No API spend.
+- **The spec's dogfooded Evidence section** is not generated for this PR: `.a5c/forge/evidence.json` is
+  the 0.8.0 branch's map (R1–R14 of that branch), not one for this branch's 78 frozen requirements
+  (`.a5c/forge/requirements.json`), so a report would grade the wrong requirements. Writing that map is
+  an open item.
+- **Open items for the owner** are the ones in the II1, II3a, II2, II2-fix and II3b notes below.
 
 ## II3b notes
 
