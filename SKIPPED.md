@@ -1,24 +1,30 @@
-# Skipped gates — feat/0.8-preview-qa (Forge 0.8.0)
+# Skipped gates — feat/audit-gap-closure (Forge 0.10.0)
 
-Forge is a Claude Code plugin: Markdown commands, a Workflow script, a `PreToolUse` hook and
-dependency-free Node and Bash helpers. It has no Next.js app, no database, no browser UI and no
-build step. The one suite that exists, `npm test` (`node --test`, 915 tests: 908 pass, 7 skipped,
-0 fail), was run in full on Windows and on Linux (WSL Ubuntu, Node 22) at the end of this branch;
-CI (`.github/workflows/ci.yml`) runs it on every pull request from this PR's push on. The 7 skips
-are the two Playwright integration files, which the CI job `browser-qa` runs (see Open items). A skip is
-not a pass; each entry below says why the suite cannot run here and what would change that.
+Forge is a Claude Code plugin: Markdown commands and agents, a Workflow script, a `PreToolUse` hook,
+dependency-free Node and Bash helpers, and (since 0.10.0) the benchmark harness under `bench/`. It has
+no app of its own, no database, no browser UI and no build step. **Only one suite exists: `npm test`**
+(`node --test "tests/**/*.test.mjs"`), plus the CI job `browser-qa` that runs the two Playwright
+integration files. Every other suite the Part II final step names is listed below with why it does not
+exist here. A skip is not a pass.
 
-| Suite | Command | Why it is skipped | How to unblock |
-|---|---|---|---|
-| Build | — (no `build` script) | Nothing is compiled or bundled; the plugin ships its sources as-is. | Add a `build` script if Forge ever gains a compile step. |
-| Lint | — (no `lint` script, no ESLint config) | The repo has no linter configured. | Add ESLint (or Biome) and a `lint` script. |
-| TypeCheck | — (no `tsconfig.json`) | Plain JavaScript, no TypeScript. | Add `// @ts-check` + a `tsconfig.json` with `checkJs` and a `typecheck` script. |
-| RALPH loop | — (no RALPH spec-lock suite) | Forge has no AI-router surface or RALPH specs. | Not applicable unless such specs are added. |
-| Supabase | — (`check:schema-drift` / `check:rls-predicates` / `check:anon-write-grants` absent) | No database, no migrations. The guard's SQL and `supabase db reset` rules are covered by `tests/forge-guard*.test.mjs` as text classification; nothing is executed against a database. | Not applicable. |
-| Playwright | `node --test tests/forge-qa-integration.test.mjs tests/forge-qa-integration-lna.test.mjs` (no `playwright.config.ts`, no `@playwright/test` dependency) | Skipped locally only: Forge has zero runtime dependencies and must not add Playwright (X5), so neither integration file can resolve it here and both skip as a whole. Preview QA's browser path is also covered by unit tests with a fake Playwright module (`tests/forge-qa-run*.test.mjs`). | Runs in CI: the `browser-qa` job in `.github/workflows/ci.yml` installs `playwright` + Chromium with `npm i --no-save` and runs both files, failing on any skip. Locally, run them with `NODE_PATH` pointing at a `node_modules` that has `playwright` and its Chromium (`npx playwright install chromium`). |
-| E2E | — (no E2E suite) | No running app to drive. The guard's hook path and every `forge-qa.mjs` subcommand are spawned end-to-end inside `npm test` in temp git repos; a live Claude Code session and a real Vercel preview are not. | Run `/forge:ship` with `qa.enabled` against a repo with a Vercel preview and check the draft → QA → ready sequence on the PR. |
+**Run at the Part II final step (2026-12-18, Windows, Node 24):** `npm test` 1167 tests: 1159 pass,
+8 skipped, 0 fail. The 8 skips: the two Playwright integration files (7 tests, run by CI `browser-qa`)
+and `bench-publish`'s check of `docs/BENCHMARK.md` results, which skips while no benchmark result is
+published (none is; WS-II3b is deferred). CI (`.github/workflows/ci.yml`) runs `test` and
+`browser-qa` on the pull request head.
 
-## Open items
+| Suite | Command | Exists here? | Why / what covers it | How to unblock |
+|---|---|---|---|---|
+| Unit | `npm test` | **Yes, runs.** | The whole suite is `node --test` unit and integration tests (temp git repos, spawned scripts, a mocked Workflow runtime), no network. | — |
+| Build | — (no `build` script) | No. | Nothing is compiled or bundled; the plugin ships its sources as-is. | Add a `build` script if Forge ever gains a compile step. |
+| Lint | — (no `lint` script, no ESLint config) | No. | The repo has no linter configured. The benchmark container bakes in ESLint 9 + eslint-plugin-security to score *task* diffs; that is a benchmark metric, never run on Forge's own code. | Add ESLint (or Biome) and a `lint` script. |
+| TypeCheck | — (no `tsconfig.json`) | No. | Plain JavaScript, no TypeScript, no `checkJs`. | Add `// @ts-check` + a `tsconfig.json` with `checkJs` and a `typecheck` script. |
+| RALPH loop | — (no RALPH spec-lock suite) | No. | Forge has no AI-router surface or RALPH specs. | Not applicable unless such specs are added. |
+| Supabase | — (no `supabase/` project, no schema/RLS checks) | **Partly, as text only.** | Forge has no database or migrations. The guard's SQL and `supabase db reset` rules are tested as text classification in `tests/forge-guard*.test.mjs`; nothing runs against a database. The benchmark fixture app (`bench/fixtures/nextjs-supabase/`, migrations + its own `node --test` suite on PGlite) is a task subject, not Forge code: `npm test` and CI do not run it; it ran only inside the benchmark container during WS-II2. | Not applicable to Forge itself. |
+| Playwright | `node --test tests/forge-qa-integration.test.mjs tests/forge-qa-integration-lna.test.mjs` (no `playwright.config.ts`, no `@playwright/test`) | **Partly: files exist, skipped locally.** | Forge has zero runtime dependencies and must not add Playwright (X5), so both files skip as a whole wherever it cannot be resolved; they are 7 of the 8 local skips. Preview QA's browser path also has unit tests with a fake Playwright module (`tests/forge-qa-run*.test.mjs`). | Runs in CI: the `browser-qa` job installs `playwright` + Chromium with `npm i --no-save`, runs both files and fails on any skip. Locally: `NODE_PATH` to a `node_modules` with `playwright` and Chromium. |
+| E2E | — (no E2E suite) | **Partly.** | No running app to drive. The guard hook path, every `forge-qa.mjs` subcommand, `forge-prove.mjs` and the helper-path guard are spawned end-to-end inside `npm test` in temp git repos. Not covered: a live `/forge:build` or `/forge:ship` session (none was run on this branch: no API spend), the `${CLAUDE_PLUGIN_ROOT}` substitution in a real session, a real Vercel preview, and the benchmark grader, security and mutation stages end to end. | Run `/forge:ship` on a real repository (with `qa.enabled` and a Vercel preview for Preview QA); run `bench/grade.mjs` on a completed run. |
+
+## Open items (carried from the 0.8.0 branch)
 - [x] CI is not configured on this repository (no `.github/workflows/`), so no check runs exist for the PR head commit and the Evidence section reports ⛔, and there is no CI with Playwright installed to run the browser integration tests. Owner amendment A1: added .github/workflows/ci.yml (`test` runs `npm test` on pull requests and pushes to main; `browser-qa` installs Playwright + Chromium in CI only with `npm i --no-save`, so package.json keeps zero dependencies); first run on this PR's push.
 - [x] The Playwright integration tests skip locally (X5), run in CI job browser-qa: `tests/forge-qa-integration.test.mjs` and `tests/forge-qa-integration-lna.test.mjs` skip as a whole wherever Playwright is not resolvable from the Forge repo (zero runtime dependencies, X5); the `browser-qa` job in `.github/workflows/ci.yml` installs Playwright + Chromium there only and fails if either file skips. Green on PR #6 at 2bfdc9e (run 47509605003): `browser-qa` pass, `test` pass. The first run, on fb12986, failed at the Chromium install because `ubuntu-latest` is now Ubuntu 26.04; the job is pinned to `ubuntu-24.04`.
 - [x] With a real Playwright, the frozen `tests/forge-qa-integration.test.mjs` failed under Chromium Local Network Access: with the bypass secret set, the preview document is answered through `route.fulfill` and lands in the public address space, so Chromium blocked the third-party requests to the second `127.0.0.1` origin before they left the browser and the "requested on the other origin" assertion failed (production previews and their third parties are public, so they were not affected). Owner amendment A2: the frozen test now launches with the same test-only Local Network Access-off arg as `tests/forge-qa-integration-lna.test.mjs` (the `launchArgs` seam; production code unchanged). Live with Playwright 1.58.2 on Windows: before the change 3/4 (the third-party assertion failed), after it 4/4, and both files together 7/7 pass, 0 skipped, on two consecutive runs. The LNA file is kept: it also asserts the off-origin redirect is a first-party HIGH finding and that the 404 is recorded exactly once.
