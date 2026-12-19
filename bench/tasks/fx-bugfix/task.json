@@ -1,0 +1,42 @@
+{
+  "id": "fx-bugfix",
+  "kind": "fixture",
+  "type": "bugfix",
+  "filesChanged": 1,
+  "size": "S",
+  "postCutoff": false,
+  "source": {
+    "fixture": "nextjs-supabase",
+    "solution": "solutions/fx-bugfix.patch"
+  },
+  "install": "npm ci --ignore-scripts --no-audit --no-fund",
+  "testCmd": "node --test --experimental-strip-types {file}",
+  "checks": [
+    {
+      "name": "typecheck",
+      "cmd": "npx tsc --noEmit"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "tests/hidden/purge-retention.test.ts",
+      "sha256": "497e1cb12bcc24008069d63163668e2b775db9dad94eaba5ff3aebf82d142ad9"
+    }
+  ],
+  "preTests": [
+    "tests/cron.test.ts",
+    "tests/notes.test.ts",
+    "tests/outbox.test.ts",
+    "tests/projects-api.test.ts",
+    "tests/purge-job.test.ts",
+    "tests/schema-rls.test.ts"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

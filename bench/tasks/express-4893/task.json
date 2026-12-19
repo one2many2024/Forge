@@ -1,0 +1,47 @@
+{
+  "id": "express-4893",
+  "kind": "real",
+  "type": "bugfix",
+  "filesChanged": 1,
+  "size": "S",
+  "postCutoff": false,
+  "source": {
+    "repo": "expressjs/express",
+    "license": "MIT",
+    "url": "https://github.com/expressjs/express",
+    "pr": 4893,
+    "issue": null,
+    "parentSha": "59e205a57a04fced6bb7b8ec0b5dec29461a9996",
+    "mergeSha": "18e5985b8a9d5e8423db0a9121f22bdaecd5b120",
+    "mergedAt": "2026-06-16"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --before=2026-06-17",
+  "testCmd": "npx mocha --require test/support/env --reporter dot --check-leaks {file}",
+  "checks": [
+    {
+      "name": "lint",
+      "cmd": "npm run lint"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "test/res.send.js",
+      "sha256": "8f5a0a014f4a390278b5f6d23cd9e95bc26e249bf59d7f94524dd3fbcaf58803"
+    }
+  ],
+  "preTests": [
+    "test/res.json.js",
+    "test/res.jsonp.js",
+    "test/res.set.js",
+    "test/res.sendStatus.js",
+    "test/req.fresh.js"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

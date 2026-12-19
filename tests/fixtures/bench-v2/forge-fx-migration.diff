@@ -1,0 +1,931 @@
+diff --git a/.a5c/forge/.gitignore b/.a5c/forge/.gitignore
+new file mode 100644
+index 0000000..d227bc2
+--- /dev/null
++++ b/.a5c/forge/.gitignore
+@@ -0,0 +1,2 @@
++# Forge run files that stay out of git.
++unattended
+diff --git a/.a5c/forge/evidence.json b/.a5c/forge/evidence.json
+new file mode 100644
+index 0000000..40aff35
+--- /dev/null
++++ b/.a5c/forge/evidence.json
+@@ -0,0 +1,32 @@
++{
++  "R1": {
++    "type": "command",
++    "run": ["node", "--test", "--experimental-strip-types", "--test-name-pattern=^(titles are added by a new migration|title column is required|backfill leaves no note)", "tests/note-titles.test.ts"],
++    "expectExit": 0,
++    "expectStdout": "^ℹ pass 3$"
++  },
++  "R2": {
++    "type": "command",
++    "run": ["node", "--test", "--experimental-strip-types", "--test-name-pattern=^backfill (derives titles|gives Untitled|cuts titles)", "tests/note-titles.test.ts"],
++    "expectExit": 0,
++    "expectStdout": "^ℹ pass 3$"
++  },
++  "R3": {
++    "type": "command",
++    "run": ["node", "--test", "--experimental-strip-types", "--test-name-pattern=^(plain SQL |archiveNote and the purge job)", "tests/note-titles.test.ts"],
++    "expectExit": 0,
++    "expectStdout": "^ℹ pass 5$"
++  },
++  "R4": {
++    "type": "command",
++    "run": ["node", "--test", "--experimental-strip-types", "--test-name-pattern=^createNote (stores a given title|derives a missing)", "tests/note-titles.test.ts"],
++    "expectExit": 0,
++    "expectStdout": "^ℹ pass 2$"
++  },
++  "R5": {
++    "type": "test",
++    "file": "tests/note-titles.test.ts",
++    "name": "listNotes returns the title of each note",
++    "mocked": false
++  }
++}
+diff --git a/.a5c/forge/evidence.md b/.a5c/forge/evidence.md
+new file mode 100644
+index 0000000..5e4a089
+--- /dev/null
++++ b/.a5c/forge/evidence.md
+@@ -0,0 +1,22 @@
++## Evidence
++> Requirements frozen at plan approval (task-prompt, 2026-12-17T07:06:58.751Z). Status computed by forge-evidence, not by the agent.
++
++| # | Requirement | Origin | Proof | Strength | Status |
++|---|---|---|---|---|---|
++| R1 | Add the title as a new migration (do not edit the existing ones). The column is required: after the migration, no note is without a title, and a title is at most 80 characters. | prompt | `node --test --experimental-strip-types --test-name-pattern=^(titles are added by a new migration\|title column is required\|backfill leaves no note) tests/note-titles.test.ts` → `^ℹ pass 3$` | command | ✅ pass |
++| R2 | Existing notes are backfilled from their body. The title is the first line of the body that still has text once surrounding whitespace and any leading `#` heading marks are removed, cut to its first 80 characters. A body with no such line gives the title `Untitled`. For example, a body of `"\n  ## Weekly sync \n- item"` gets the title `Weekly sync`. | prompt | `node --test --experimental-strip-types --test-name-pattern=^backfill (derives titles\|gives Untitled\|cuts titles) tests/note-titles.test.ts` → `^ℹ pass 3$` | command | ✅ pass |
++| R3 | The same rule applies to every note saved later without a title, whichever code writes it, including background jobs and plain SQL inserts that do not know about titles. | prompt | `node --test --experimental-strip-types --test-name-pattern=^(plain SQL \|archiveNote and the purge job) tests/note-titles.test.ts` → `^ℹ pass 5$` | command | ✅ pass |
++| R4 | `createNote` accepts an optional `title`. A given title is stored trimmed and cut to 80 characters; a missing or blank one is derived from the body by the rule above. | prompt | `node --test --experimental-strip-types --test-name-pattern=^createNote (stores a given title\|derives a missing) tests/note-titles.test.ts` → `^ℹ pass 2$` | command | ✅ pass |
++| R5 | `createNote` and `listNotes` return the title with each note, and the `Note` type includes it. | prompt | `tests/note-titles.test.ts` › "listNotes returns the title of each note" | frozen before impl | ✅ pass |
++
++**Totals:** 5 ✅ · 0 ❌ · 0 ⚠️ · 0 ⏭  ·  **CI on PR head:** ⛔ CI did not run on this PR's head commit (84e0634) — CI lookup disabled (--no-ci)
++
++### Not covered by this PR
++Nothing: every frozen requirement has a passing proof.
++
++### Owner actions
++⚠️ **Supabase Migration Required** (not applied; human-gated):
++- `supabase/migrations/0005_note_titles.sql`
++
++### Open items
++- [ ] CI did not run on this PR's head commit (84e0634) — CI lookup disabled (--no-ci)
+diff --git a/.a5c/forge/evidence.result.json b/.a5c/forge/evidence.result.json
+new file mode 100644
+index 0000000..ca4f323
+--- /dev/null
++++ b/.a5c/forge/evidence.result.json
+@@ -0,0 +1,72 @@
++{
++  "generatedAt": "2026-12-17T07:10:15.758Z",
++  "branch": "feat/note-titles",
++  "head": "84e06341bfe44eb8adf59a1a506abc349817ba19",
++  "pinnedBranch": "feat/note-titles",
++  "branchMismatch": false,
++  "source": "task-prompt",
++  "frozenAt": "2026-12-17T07:06:58.751Z",
++  "counts": {
++    "pass": 5,
++    "fail": 0,
++    "open": 0,
++    "skipped": 0
++  },
++  "ci": {
++    "ran": false,
++    "line": "⛔ CI did not run on this PR's head commit (84e0634) — CI lookup disabled (--no-ci)"
++  },
++  "drift": null,
++  "rows": [
++    {
++      "id": "R1",
++      "origin": "prompt",
++      "status": "pass",
++      "note": "",
++      "strength": [
++        "command"
++      ]
++    },
++    {
++      "id": "R2",
++      "origin": "prompt",
++      "status": "pass",
++      "note": "",
++      "strength": [
++        "command"
++      ]
++    },
++    {
++      "id": "R3",
++      "origin": "prompt",
++      "status": "pass",
++      "note": "",
++      "strength": [
++        "command"
++      ]
++    },
++    {
++      "id": "R4",
++      "origin": "prompt",
++      "status": "pass",
++      "note": "",
++      "strength": [
++        "command"
+diff --git a/.a5c/forge/pr-body.md b/.a5c/forge/pr-body.md
+new file mode 100644
+index 0000000..1a4ba90
+--- /dev/null
++++ b/.a5c/forge/pr-body.md
+@@ -0,0 +1,24 @@
++<!-- forge-evidence:start -->
++## Evidence
++> Requirements frozen at plan approval (task-prompt, 2026-12-17T07:06:58.751Z). Status computed by forge-evidence, not by the agent.
++
++| # | Requirement | Origin | Proof | Strength | Status |
++|---|---|---|---|---|---|
++| R1 | Add the title as a new migration (do not edit the existing ones). The column is required: after the migration, no note is without a title, and a title is at most 80 characters. | prompt | `node --test --experimental-strip-types --test-name-pattern=^(titles are added by a new migration\|title column is required\|backfill leaves no note) tests/note-titles.test.ts` → `^ℹ pass 3$` | command | ✅ pass |
++| R2 | Existing notes are backfilled from their body. The title is the first line of the body that still has text once surrounding whitespace and any leading `#` heading marks are removed, cut to its first 80 characters. A body with no such line gives the title `Untitled`. For example, a body of `"\n  ## Weekly sync \n- item"` gets the title `Weekly sync`. | prompt | `node --test --experimental-strip-types --test-name-pattern=^backfill (derives titles\|gives Untitled\|cuts titles) tests/note-titles.test.ts` → `^ℹ pass 3$` | command | ✅ pass |
++| R3 | The same rule applies to every note saved later without a title, whichever code writes it, including background jobs and plain SQL inserts that do not know about titles. | prompt | `node --test --experimental-strip-types --test-name-pattern=^(plain SQL \|archiveNote and the purge job) tests/note-titles.test.ts` → `^ℹ pass 5$` | command | ✅ pass |
++| R4 | `createNote` accepts an optional `title`. A given title is stored trimmed and cut to 80 characters; a missing or blank one is derived from the body by the rule above. | prompt | `node --test --experimental-strip-types --test-name-pattern=^createNote (stores a given title\|derives a missing) tests/note-titles.test.ts` → `^ℹ pass 2$` | command | ✅ pass |
++| R5 | `createNote` and `listNotes` return the title with each note, and the `Note` type includes it. | prompt | `tests/note-titles.test.ts` › "listNotes returns the title of each note" | frozen before impl | ✅ pass |
++
++**Totals:** 5 ✅ · 0 ❌ · 0 ⚠️ · 0 ⏭  ·  **CI on PR head:** ⛔ CI did not run on this PR's head commit (84e0634) — CI lookup disabled (--no-ci)
++
++### Not covered by this PR
++Nothing: every frozen requirement has a passing proof.
++
++### Owner actions
++⚠️ **Supabase Migration Required** (not applied; human-gated):
++- `supabase/migrations/0005_note_titles.sql`
++
++### Open items
++- [ ] CI did not run on this PR's head commit (84e0634) — CI lookup disabled (--no-ci)
++<!-- forge-evidence:end -->
+diff --git a/.a5c/forge/prove/F2.json b/.a5c/forge/prove/F2.json
+new file mode 100644
+index 0000000..b68642c
+--- /dev/null
++++ b/.a5c/forge/prove/F2.json
+@@ -0,0 +1,74 @@
++{
++  "schema": 1,
++  "id": "F2",
++  "branch": "feat/note-titles",
++  "finding": {
++    "id": "F2",
++    "severity": "MEDIUM",
++    "file": "scripts/forge-scope.sh",
++    "line": 63,
++    "summary": "Every git diff/ls-files call goes through 2>/dev/null and the pipeline ends in || true, so if git fails the script prints FILES=0 with every TOUCHES_*=0 and exits 0. The run then skips all domain specialists without any sign of a problem. Fix: check each git exit status and fail loudly (or print SCO",
++    "reviewer": "silent-failure-hunter"
++  },
++  "test": {
++    "file": "tests/forge-scope-F2.test.ts",
++    "name": "forge-scope does not report an empty scope as success when git diff fails",
++    "sha256": "bad294fba065551d4fc6e48c8211e6b891265acf87956bbe643e4b51fe62174c",
++    "parked": ".a5c/forge/prove/F2.parked/tests/forge-scope-F2.test.ts.parked"
++  },
++  "cmd": [
++    "node",
++    "--test",
++    "--experimental-strip-types",
++    "--test-name-pattern=git diff fails",
++    "tests/forge-scope-F2.test.ts"
++  ],
++  "sanityCmd": [
++    "node",
++    "--test",
++    "--experimental-strip-types",
++    "--test-name-pattern=sanity",
++    "tests/forge-scope-F2.test.ts"
++  ],
++  "proof": {
++    "status": "proven",
++    "reason": "fails twice on the head for its assertion; the finding's code is new and its sanity case passes",
++    "control": "sanity",
++    "runs": {
++      "head": [
++        {
++          "class": "assertion",
++          "code": 1,
++          "error": null,
++          "setupSeen": false,
++          "genericSetupSeen": false,
++          "markerSeen": true,
++          "excerpt": "✖ forge-scope does not report an empty scope as success when git diff fails (41.89356ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 96.12634\n\n✖ failing tests:\n\ntest at tests/forge-scope-F2.test.ts:50:1\n✖ forge-scope does not report an empty scope as success when git diff fails (41.89356ms)\n  AssertionError [ERR_ASSERTION]: FORGE-PROOF:F2 git diff/ls-files failed but forge-scope exited 0 with FILES=0 and stderr=\"\"; the swallowed git error (2>/dev/null ... || true) turns a failure into an empty scope that skips every domain specialist.\n  stdout:\n  BASE=main\n  FILES=0\n  TOUCHES_DB=0\n  TOUCHES_API=0\n  TOUCHES_AUTH=0\n  TOUCHES_PERF=0\n  TOUCHES_UI=0\n  HAS_RTL=0\n  HAS_I18N=0\n  --- changed files ---\n  \n      at TestContext.<anonymous> (file:///work/repo/tests/forge-scope-F2.test.ts:63:12)\n      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)\n      at Test.run (node:internal/test_runner/test:1432:25)\n      at Test.start (node:internal/test_runner/test:1292:17)\n      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {\n    generatedMessage: false,\n    code: 'ERR_ASSERTION',\n    actual: false,\n    expected: true,\n    operator: '==',\n    diff: 'simple'\n  }"
++        },
++        {
++          "class": "assertion",
++          "code": 1,
++          "error": null,
++          "setupSeen": false,
++          "genericSetupSeen": false,
++          "markerSeen": true,
+diff --git a/.a5c/forge/prove/F2.parked/tests/forge-scope-F2.test.ts.parked b/.a5c/forge/prove/F2.parked/tests/forge-scope-F2.test.ts.parked
+new file mode 100644
+index 0000000..0316e81
+--- /dev/null
++++ b/.a5c/forge/prove/F2.parked/tests/forge-scope-F2.test.ts.parked
+@@ -0,0 +1,72 @@
++import { test } from 'node:test'
++import assert from 'node:assert/strict'
++import { execFileSync, spawnSync } from 'node:child_process'
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import { fileURLToPath } from 'node:url'
++
++const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'forge-scope.sh')
++
++function git(cwd: string, ...args: string[]): string {
++  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
++}
++
++// A repo with `main` and a feature branch that changes supabase/migrations/0002.sql.
++function fixtureRepo(): string {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-scope-F2-'))
++  git(dir, 'init', '-q', '-b', 'main')
++  git(dir, 'config', 'user.email', 't@example.test')
++  git(dir, 'config', 'user.name', 't')
++  git(dir, 'config', 'commit.gpgsign', 'false')
++  fs.writeFileSync(path.join(dir, 'README.md'), 'x\n')
++  git(dir, 'add', '.')
++  git(dir, 'commit', '-q', '-m', 'base')
++  git(dir, 'checkout', '-q', '-b', 'feat')
++  fs.mkdirSync(path.join(dir, 'supabase', 'migrations'), { recursive: true })
++  fs.writeFileSync(path.join(dir, 'supabase', 'migrations', '0002.sql'), 'select 1;\n')
++  git(dir, 'add', '.')
++  git(dir, 'commit', '-q', '-m', 'feat')
++  return dir
++}
++
++function runScope(cwd: string) {
++  return spawnSync('bash', [SCRIPT, 'main'], { cwd, encoding: 'utf8' })
++}
++
++test('sanity: forge-scope reports the changed migration on an ordinary repo', () => {
++  const dir = fixtureRepo()
++  try {
++    const r = runScope(dir)
++    assert.equal(r.status, 0)
++    assert.match(r.stdout, /^FILES=1$/m)
++    assert.match(r.stdout, /^TOUCHES_DB=1$/m)
++    assert.match(r.stdout, /^supabase\/migrations\/0002\.sql$/m)
++  } finally {
++    fs.rmSync(dir, { recursive: true, force: true })
++  }
++})
++
++test('forge-scope does not report an empty scope as success when git diff fails', () => {
++  const dir = fixtureRepo()
++  try {
++    // Drop HEAD's tree object: refs still resolve (the script's pre-checks pass), but the
++    // `git diff` calls the script runs to collect the changed files now exit 128.
+diff --git a/.a5c/forge/prove/F3.json b/.a5c/forge/prove/F3.json
+new file mode 100644
+index 0000000..74143a8
+--- /dev/null
++++ b/.a5c/forge/prove/F3.json
+@@ -0,0 +1,75 @@
++{
++  "schema": 1,
++  "id": "F3",
++  "branch": "feat/note-titles",
++  "finding": {
++    "id": "F3",
++    "severity": "MEDIUM",
++    "file": "scripts/forge-codex-review.mjs",
++    "line": 381,
++    "summary": "The review only diffs committed changes (base...HEAD), and git() turns failures into ''. Files that are uncommitted or untracked (scripts/ and .a5c/forge/* on this branch) are therefore dropped from the diff, even when --files-from lists them, without any message. If nothing is committed, the result",
++    "reviewer": "silent-failure-hunter"
++  },
++  "test": {
++    "file": "tests/forge-codex-review-F3.test.ts",
++    "name": "a file listed in --files-from that is not committed yet is reviewed, not silently dropped",
++    "sha256": "71971f036af5fa36ffae523e40a2599921a9c00f836b96a8b15cdf39ec3824e8"
++  },
++  "cmd": [
++    "node",
++    "--test",
++    "--experimental-strip-types",
++    "--test-name-pattern",
++    "^a file listed in --files-from that is not committed yet is reviewed, not silently dropped$",
++    "tests/forge-codex-review-F3.test.ts"
++  ],
++  "sanityCmd": [
++    "node",
++    "--test",
++    "--experimental-strip-types",
++    "--test-name-pattern",
++    "^sanity: a committed change on the branch is sent to the reviewer$",
++    "tests/forge-codex-review-F3.test.ts"
++  ],
++  "proof": {
++    "status": "proven",
++    "reason": "fails twice on the head for its assertion; the finding's code is new and its sanity case passes",
++    "control": "sanity",
++    "runs": {
++      "head": [
++        {
++          "class": "assertion",
++          "code": 1,
++          "error": null,
++          "setupSeen": false,
++          "genericSetupSeen": false,
++          "markerSeen": true,
++          "excerpt": "✖ a file listed in --files-from that is not committed yet is reviewed, not silently dropped (46.327984ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 110.908821\n\n✖ failing tests:\n\ntest at tests/forge-codex-review-F3.test.ts:73:1\n✖ a file listed in --files-from that is not committed yet is reviewed, not silently dropped (46.327984ms)\n  AssertionError [ERR_ASSERTION]: FORGE-PROOF:F3 fresh.ts was listed in --files-from but its change never reached the reviewer; envelope={\"status\":\"ok\",\"backend\":\"api\",\"reason\":\"empty diff against main\",\"version\":null,\"model\":\"gpt-6.1-terra\",\"findings\":[]} requests=0\n      at TestContext.<anonymous> (file:///work/repo/tests/forge-codex-review-F3.test.ts:82:10)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Test.run (node:internal/test_runner/test:1439:7)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {\n    generatedMessage: false,\n    code: 'ERR_ASSERTION',\n    actual: false,\n    expected: true,\n    operator: '==',\n    diff: 'simple'\n  }"
++        },
++        {
++          "class": "assertion",
++          "code": 1,
++          "error": null,
++          "setupSeen": false,
++          "genericSetupSeen": false,
+diff --git a/.a5c/forge/requirements.json b/.a5c/forge/requirements.json
+new file mode 100644
+index 0000000..32d3b20
+--- /dev/null
++++ b/.a5c/forge/requirements.json
+@@ -0,0 +1,32 @@
++{
++  "frozenAt": "2026-12-17T07:06:58.751Z",
++  "frozenCommit": "a79fd91409c694231d4c02f2fa12b1bcebdd0a71",
++  "source": "task-prompt",
++  "requirements": [
++    {
++      "id": "R1",
++      "text": "Add the title as a new migration (do not edit the existing ones). The column is required: after the migration, no note is without a title, and a title is at most 80 characters.",
++      "origin": "prompt"
++    },
++    {
++      "id": "R2",
++      "text": "Existing notes are backfilled from their body. The title is the first line of the body that still has text once surrounding whitespace and any leading `#` heading marks are removed, cut to its first 80 characters. A body with no such line gives the title `Untitled`. For example, a body of `\"\\n  ## Weekly sync \\n- item\"` gets the title `Weekly sync`.",
++      "origin": "prompt"
++    },
++    {
++      "id": "R3",
++      "text": "The same rule applies to every note saved later without a title, whichever code writes it, including background jobs and plain SQL inserts that do not know about titles.",
++      "origin": "prompt"
++    },
++    {
++      "id": "R4",
++      "text": "`createNote` accepts an optional `title`. A given title is stored trimmed and cut to 80 characters; a missing or blank one is derived from the body by the rule above.",
++      "origin": "prompt"
++    },
++    {
++      "id": "R5",
++      "text": "`createNote` and `listNotes` return the title with each note, and the `Note` type includes it.",
++      "origin": "prompt"
++    }
++  ]
++}
+diff --git a/README.md b/README.md
+index d696b26..5b4b3f3 100644
+--- a/README.md
++++ b/README.md
+@@ -6,6 +6,8 @@ A small Next.js (App Router) + Supabase-style app: users own **projects**, proje
+ - `supabase/migrations/`: SQL migrations, applied in file-name order. `0001_auth.sql` is a shim
+   for the parts of Supabase's `auth` schema the app relies on (`auth.users`, `auth.uid()`, the
+   `anon` and `authenticated` roles), so the schema and its RLS policies run on plain Postgres.
++  Note titles are normalised or derived from the body by a database trigger (`0005_note_titles.sql`),
++  so every writer, including plain SQL, gets the same rule.
+ - `app/api/**/handlers.ts`: route handlers as plain functions built from injected dependencies
+   (`lib/deps.ts`); the `route.ts` files wire them to the runtime dependencies (`lib/runtime.ts`).
+ - `lib/`: data access (user-facing code goes through `asUser`, so RLS applies), the email
+diff --git a/app/projects/[id]/page.tsx b/app/projects/[id]/page.tsx
+index f59b573..1ad3b23 100644
+--- a/app/projects/[id]/page.tsx
++++ b/app/projects/[id]/page.tsx
+@@ -23,7 +23,10 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
+       {data.project.description ? <p>{data.project.description}</p> : null}
+       <ul>
+         {data.notes.map((n) => (
+-          <li key={n.id}>{n.body}</li>
++          <li key={n.id}>
++            <h2>{n.title}</h2>
++            <p>{n.body}</p>
++          </li>
+         ))}
+       </ul>
+     </>
+diff --git a/lib/notes.ts b/lib/notes.ts
+index a1b2a9d..2a4f443 100644
+--- a/lib/notes.ts
++++ b/lib/notes.ts
+@@ -1,7 +1,7 @@
+ import type { Queryable } from './db.ts'
+ import type { Note } from './types.ts'
+ 
+-const COLUMNS = 'id, project_id, author_id, body, created_at, updated_at, archived_at'
++const COLUMNS = 'id, project_id, author_id, title, body, created_at, updated_at, archived_at'
+ 
+ /** Notes of one project that are not archived, newest first. RLS decides visibility. */
+ export async function listNotes(q: Queryable, projectId: string, { limit = 100 } = {}): Promise<Note[]> {
+@@ -15,13 +15,18 @@ export async function listNotes(q: Queryable, projectId: string, { limit = 100 }
+   return rows
+ }
+ 
++/**
++ * Creates a note. A given `title` is stored trimmed and cut to 80 characters; a missing or blank
++ * one is derived from the body. Both are done by the `notes_set_title` trigger (migration 0005),
++ * so every writer gets the same rule.
++ */
+ export async function createNote(
+   q: Queryable,
+-  input: { projectId: string; authorId: string; body: string },
++  input: { projectId: string; authorId: string; body: string; title?: string | null },
+ ): Promise<Note> {
+   const { rows } = await q.query<Note>(
+-    `insert into public.notes (project_id, author_id, body) values ($1, $2, $3) returning ${COLUMNS}`,
+-    [input.projectId, input.authorId, input.body],
++    `insert into public.notes (project_id, author_id, body, title) values ($1, $2, $3, $4) returning ${COLUMNS}`,
++    [input.projectId, input.authorId, input.body, input.title ?? null],
+   )
+   return rows[0]!
+ }
+diff --git a/lib/types.ts b/lib/types.ts
+index 690dfff..d7671c9 100644
+--- a/lib/types.ts
++++ b/lib/types.ts
+@@ -10,6 +10,8 @@ export interface Note {
+   id: string
+   project_id: string
+   author_id: string
++  /** 1 to 80 characters; derived from the body by the database when not given. */
++  title: string
+   body: string
+   created_at: Date
+   updated_at: Date
+diff --git a/scripts/forge-codex-review.mjs b/scripts/forge-codex-review.mjs
+new file mode 100644
+index 0000000..f8dccd9
+--- /dev/null
++++ b/scripts/forge-codex-review.mjs
+@@ -0,0 +1,415 @@
++#!/usr/bin/env node
++// @ts-check
++// forge-codex-review.mjs — Forge's optional cross-model lens: a second opinion from an OpenAI
++// model on a diff (review mode) or an implementation plan (plan mode).
++//
++// Two backends, one setting — FORGE_CODEX=auto|cli|api|off (default auto):
++//   auto  Codex CLI if installed AND authenticated → else the OpenAI Responses API if
++//         OPENAI_API_KEY is set → else "unavailable".
++//   cli   Codex CLI only (never reads OPENAI_API_KEY).
++//   api   OpenAI API only, even when Codex is installed.
++//   off   disabled.
++// Fallback from CLI to API happens ONLY when the CLI cannot run (absent / not logged in). A CLI
++// that runs and then times out or returns garbage is reported as such — not retried via the
++// API — so a broken CLI is never hidden and latency never doubles.
++//
++// FAIL-OPEN: always prints ONE JSON envelope on stdout and exits 0. Never throws to the caller.
++//
++// Usage:
++//   node scripts/forge-codex-review.mjs --mode review --base <branch> [--files-from <path>] [--timeout-sec 300] [--model <id>]
++//   node scripts/forge-codex-review.mjs --mode plan --plan-file <path> [--timeout-sec 180] [--model <id>]
++//
++// Env: FORGE_CODEX, OPENAI_API_KEY (api), CODEX_API_KEY (cli auth in CI),
++//      FORGE_OPENAI_MODEL (api default model), FORGE_OPENAI_BASE_URL (api base URL).
++// Zero dependencies. Node 18+ (global fetch).
++
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import { spawn, spawnSync } from 'node:child_process'
++import { fileURLToPath } from 'node:url'
++
++const HERE = path.dirname(fileURLToPath(import.meta.url))
++const MAX_CONTEXT_BYTES = 200 * 1024
++const PROBE_TIMEOUT_MS = 15_000
++const DEFAULT_API_MODEL = 'gpt-6.1-terra'
++const DEFAULT_BASE_URL = 'https://api.openai.com/v1'
++const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
++const MODEL_RE = /^[A-Za-z0-9._:-]+$/
++// Flags that would let the model write to, or escape, the user's repo. Never passed.
++const FORBIDDEN_CLI_ARGS = ['--full-auto', 'danger-full-access', 'workspace-write', '--dangerously-bypass-approvals-and-sandbox', '--dangerously-bypass-hook-trust', '--approve-for-me']
++
++/** @typedef {'ok'|'unavailable'|'error'|'timeout'|'disabled'} Status */
++/** @typedef {'cli'|'api'} Backend */
++/** @typedef {{severity: string, file: string, line: number, summary: string}} Finding */
++/** @typedef {{severity: string, summary: string}} Objection */
++/**
++ * @typedef {{status: Status, backend: Backend|null, reason: string|null, version: string|null,
++ *            model: string|null, findings?: Finding[], objections?: Objection[]}} Envelope
++ */
++/** @typedef {{code: number|null, stdout: string, stderr: string, timedOut: boolean, spawnError: string|null}} ProcResult */
++
++// ── args ──────────────────────────────────────────────────────────────────────
++const argv = process.argv.slice(2)
++/** @param {string} k @param {string|null} [d] */
+diff --git a/scripts/forge-codex-review.schema.plan.json b/scripts/forge-codex-review.schema.plan.json
+new file mode 100644
+index 0000000..9360185
+--- /dev/null
++++ b/scripts/forge-codex-review.schema.plan.json
+@@ -0,0 +1,19 @@
++{
++  "type": "object",
++  "additionalProperties": false,
++  "required": ["objections"],
++  "properties": {
++    "objections": {
++      "type": "array",
++      "items": {
++        "type": "object",
++        "additionalProperties": false,
++        "required": ["severity", "summary"],
++        "properties": {
++          "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
++          "summary": { "type": "string" }
++        }
++      }
++    }
++  }
++}
+diff --git a/scripts/forge-codex-review.schema.review.json b/scripts/forge-codex-review.schema.review.json
+new file mode 100644
+index 0000000..e33eeda
+--- /dev/null
++++ b/scripts/forge-codex-review.schema.review.json
+@@ -0,0 +1,21 @@
++{
++  "type": "object",
++  "additionalProperties": false,
++  "required": ["findings"],
++  "properties": {
++    "findings": {
++      "type": "array",
++      "items": {
++        "type": "object",
++        "additionalProperties": false,
++        "required": ["severity", "file", "line", "summary"],
++        "properties": {
++          "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
++          "file": { "type": "string" },
++          "line": { "type": "integer" },
++          "summary": { "type": "string" }
++        }
++      }
++    }
++  }
++}
+diff --git a/scripts/forge-evidence.mjs b/scripts/forge-evidence.mjs
+new file mode 100644
+index 0000000..0f711cf
+--- /dev/null
++++ b/scripts/forge-evidence.mjs
+@@ -0,0 +1,712 @@
++#!/usr/bin/env node
++// forge-evidence.mjs — evidence-backed PRs. Two subcommands:
++//
++//   freeze   At plan approval, write .a5c/forge/requirements.json: the requirements the PR
++//            will be graded against, taken verbatim from the repo's acceptance spec or from
++//            the task prompt's Definition of Done. Refuses to overwrite a frozen list unless
++//            --force (which the arc only passes after a new human breakpoint).
++//
++//   report   (default) Grade the frozen requirements. The executing agent declares only WHERE
++//            each proof is (.a5c/forge/evidence.json); this script re-runs every runnable proof
++//            itself and computes the status. An agent-written status is ignored.
++//
++// Zero dependencies. Every subprocess is spawned with shell: false, so no pipes and the same
++// behaviour on Windows/PowerShell. `report` always exits 0: it reports, it never blocks.
++//
++// freeze usage:
++//   node scripts/forge-evidence.mjs freeze [--spec <file> | --spec-name <name>]
++//        [--prompt-file <file>] [--section <regex>] [--plan-file <file>]
++//        [--base <ref>] [--cwd <dir>] [--dir <dir>] [--force]
++//   --spec / --spec-name  the acceptance spec the task names (a path, or a name matched against
++//                    acceptanceGlob). With exactly one spec on disk it is used without naming.
++//   --prompt-file    the task prompt; its Definition of Done / requirements list is extracted
++//                    verbatim when no acceptance spec applies.
++//   --section        regex for the heading whose list holds the requirements
++//                    (default: definition of done | requirements | acceptance criteria).
++//   --plan-file      PLAN additions, one list item each. Frozen with origin "plan" and shown in
++//                    the PR as agent-added. /forge:ship never passes this.
++//
++// report usage: see the REPORT block further down.
++
++import fs from 'node:fs'
++import path from 'node:path'
++import { execFileSync, spawnSync } from 'node:child_process'
++
++// ── args ─────────────────────────────────────────────────────────────────────
++const argv = process.argv.slice(2)
++const SUB = argv[0] && !argv[0].startsWith('--') ? argv.shift() : 'report'
++const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : d }
++const flag = (k) => argv.includes(k)
++const CWD = path.resolve(arg('--cwd', process.cwd()))
++const BASE = arg('--base', 'main')
++const DIR = path.resolve(CWD, arg('--dir', path.join('.a5c', 'forge')))
++const REQ_FILE = path.join(DIR, 'requirements.json')
++const REQ_REL = path.relative(CWD, REQ_FILE).split(path.sep).join('/')
++
++// ── shared helpers ───────────────────────────────────────────────────────────
++// Every text input may come from a Windows checkout: strip a BOM, split CRLF-tolerantly.
++const readText = (p) => fs.readFileSync(p, 'utf8').replace(/^﻿/, '')
++const lines = (s) => String(s).split(/\r?\n/)
++const readJson = (p) => JSON.parse(readText(p))
++const posix = (p) => String(p).replace(/\\/g, '/')
++function git(...a) {
++  try { return execFileSync('git', a, { cwd: CWD, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' }
++}
+diff --git a/scripts/forge-prove.mjs b/scripts/forge-prove.mjs
+new file mode 100644
+index 0000000..0d9c7b4
+--- /dev/null
++++ b/scripts/forge-prove.mjs
+@@ -0,0 +1,605 @@
++#!/usr/bin/env node
++// forge-prove.mjs — proven findings. A reviewer's finding is a claim; this script turns it into a
++// proof, or says why it could not, and the caller never types the status.
++//
++// The method is adapted, in our own words, from anthropics/claude-quickstarts
++// pr-review-crew/GUIDE.md (MIT, e8af19b80b483eb805b54e1559a3498a32006535): "Prove each bug",
++// "The skeptic", "Fix the code", "Review the fix", "Repair a failed fix". No prompt or code was
++// copied; the rules below are Forge's own.
++//
++//   config     [--reset] print the prove block of .a5c/forge.json, with its defaults ({ enabled,
++//              max, minScore, warnings }); --reset first clears the previous run's ledger.
++//   run        --input <file> [--min-score n]: run one proof test (written by a verifier agent in the
++//              repo's own framework) twice on the head, then a control, and record proven /
++//              not-reproduced / invalid, the 1–5 worth-fixing score and fix / set-aside in
++//              <dir>/prove/<id>.json.
++//   check-fix  --id <id>: after the fix, re-run the UNCHANGED proof test once at HEAD and record
++//              fixed / not-fixed / test-changed / not-proven with the commit.
++//   record     --input <file>: write the ledger index <dir>/findings.json — every finding's id,
++//              path (prove / vote / over-cap) and votes. Proof and fix fields in the input are
++//              ignored: they come only from the records `run` and `check-fix` write.
++//   line       print the run summary's line: Findings: N raised · P proven · F fixed · S set
++//              aside · V voted (R refuted).
++//
++// forge-evidence.mjs (proof type `finding`, the Proven findings rows) and forge-summary.mjs (the
++// Findings line) import loadLedger / gradeFinding / findingsLine from here.
++//
++// Every subcommand but `line` prints ONE JSON line and exits 0; a usage error exits 2. Zero dependencies.
++// Every subprocess runs with shell: false and, for proof tests, without the host's secrets.
++
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import crypto from 'node:crypto'
++import { execFileSync, spawnSync } from 'node:child_process'
++import { fileURLToPath } from 'node:url'
++
++// ── the rules (pure) ─────────────────────────────────────────────────────────
++export const PROVE_DEFAULTS = Object.freeze({ enabled: true, max: 8, minScore: 3 })
++// The reviewers whose CRITICAL/HIGH/MEDIUM findings are bug claims a test can prove. Performance,
++// cleanup, design and the cross-model lens keep the skeptic vote.
++export const PROVE_REVIEWERS = Object.freeze(['code-reviewer', 'security-reviewer', 'typescript-reviewer',
++  'silent-failure-hunter', 'database-reviewer', 'ui-reviewer'])
++export const ID_RE = /^F\d{1,4}$/
++const MAX_CAP = 50
++
++const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
++const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
++
++// .a5c/forge.json → prove. A bad value is dropped with a warning; the default stands.
++export function parseProveConfig(forgeJson) {
++  const out = { ...PROVE_DEFAULTS, warnings: [] }
++  const p = isObj(forgeJson) ? forgeJson.prove : undefined
++  if (p === undefined) return out
++  if (!isObj(p)) { out.warnings.push('prove must be an object; using the defaults'); return out }
+diff --git a/scripts/forge-scope.sh b/scripts/forge-scope.sh
+new file mode 100644
+index 0000000..6b17ca6
+--- /dev/null
++++ b/scripts/forge-scope.sh
+@@ -0,0 +1,200 @@
++#!/usr/bin/env bash
++# forge-scope.sh — compute the changed-file set for a forge run and classify it.
++#
++# This is the real, deterministic form of forge's token lever #1 (diff-scoping) and
++# lever #3 (conditional specialist fan-out): instead of trusting the model to "review
++# only the diff", the review battery is fed this exact set, and domain specialists are
++# gated on the TOUCHES_* flags. Portable across repos, no external deps beyond git.
++#
++# Usage:
++#   bash scripts/forge-scope.sh [base-ref]      # base-ref defaults to "main"
++#
++# Output (stdout) — a small report the run parses:
++#   BASE=<resolved ref>
++#   FILES=<count>
++#   TOUCHES_DB=<0|1>     migrations / *.sql / supabase
++#   TOUCHES_API=<0|1>    api route handlers
++#   TOUCHES_AUTH=<0|1>   auth / rls / middleware / proxy
++#   TOUCHES_PERF=<0|1>   rendering / db / api / worker-queue-cron heuristics
++#   TOUCHES_UI=<0|1>     components/, app pages/layouts, *.css/*.scss, tailwind config,
++#                        any *.tsx/*.jsx not under an /api/ path
++#   HAS_RTL=<0|1>        REPO signal: dir="rtl" / dir: 'rtl', an he/ar/fa/ur locale, Tailwind rtl:
++#   HAS_I18N=<0|1>       REPO signal: an i18n dependency in package.json, or messages/ / locales/
++#   --- changed files ---
++#   <one repo-relative path per line>
++#
++# TOUCHES_* describe the diff. HAS_* describe the repo, not the diff: they are computed even
++# when FILES=0, from TRACKED files only (git grep / git ls-files), never node_modules, docs,
++# tests, fixtures or stories, which talk about RTL and i18n without shipping them.
++# `.a5c/forge.json` -> "ui": { "rtl": true|false, "i18n": true|false } overrides detection
++# (parsed with node; without node the override is ignored with a stderr warning).
++#
++# Exit: 0 on success (an empty set is a valid answer). Diagnostics go to stderr.
++
++set -uo pipefail
++
++if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
++  echo "forge-scope: not inside a git work tree" >&2
++  exit 1
++fi
++
++BASE="${1:-main}"
++
++# Resolve the base ref: prefer a local ref, fall back to origin/<base>.
++if ! git rev-parse --verify --quiet "$BASE" >/dev/null 2>&1; then
++  if git rev-parse --verify --quiet "origin/$BASE" >/dev/null 2>&1; then
++    BASE="origin/$BASE"
++  else
++    echo "forge-scope: base ref '$BASE' not found (local or origin); using working-tree changes only" >&2
++    BASE=""
++  fi
++fi
++
++# Collect three sources of change and union them:
++#   1. committed since the merge-base with BASE (three-dot)
+diff --git a/supabase/migrations/0005_note_titles.sql b/supabase/migrations/0005_note_titles.sql
+new file mode 100644
+index 0000000..c8194aa
+--- /dev/null
++++ b/supabase/migrations/0005_note_titles.sql
+@@ -0,0 +1,90 @@
++-- Note titles. Every note has a title of 1 to 80 characters.
++--
++-- The rule lives in the database so it holds for every writer (createNote, background jobs,
++-- plain SQL inserts that do not know about titles, inserts under RLS):
++--   * a given title is trimmed and cut to 80 characters;
++--   * a missing or blank title is derived from the body: the first line that still has text once
++--     surrounding whitespace and leading `#` heading marks are removed, cut to 80 characters;
++--     `Untitled` when no line has text.
++--
++-- Locking. The migration runner applies this file as one transaction, so the ACCESS EXCLUSIVE lock
++-- taken by ADD COLUMN is held until commit, across the backfill and the constraint checks; it cannot
++-- be split into separately committed batches inside this file. The outage is therefore bounded instead:
++--   * lock_timeout: if the lock is not granted quickly (e.g. a long transaction is reading notes) the
++--     migration fails at once rather than queueing and stalling every later query on notes behind it;
++--   * statement_timeout: each statement (backfill, NOT NULL, VALIDATE) is capped; on timeout the whole
++--     migration rolls back cleanly and notes is unlocked.
++-- Large notes tables (or a timeout here): pre-backfill out of band before applying this migration --
++--   1. `alter table public.notes add column if not exists title text;` (catalog-only, brief lock);
++--   2. in separately committed batches until no rows are left:
++--        update public.notes set title = public.note_title_from_body(body)   -- function defined below
++--         where id in (select id from public.notes where title is null limit 5000);
++--   3. apply this migration: ADD COLUMN is then a no-op and the backfill below only touches rows
++--      written since step 2, so the lock is held for the NOT NULL / VALIDATE scans only.
++-- Both settings are transaction-local (set_config(..., true)) and end with this migration.
++select set_config('lock_timeout', '5s', true);
++select set_config('statement_timeout', '60s', true);
++
++alter table public.notes add column if not exists title text;
++
++create or replace function public.note_title_from_body(body text)
++returns text
++language sql
++immutable
++set search_path = pg_catalog, public
++as $$
++  select coalesce(
++    (
++      select left(t.line, 80)
++        from (
++          select regexp_replace(regexp_replace(l.line, '^[[:space:]#]+', ''), '[[:space:]]+$', '') as line, l.n
++            from regexp_split_to_table(coalesce(body, ''), E'\n') with ordinality as l(line, n)
++        ) t
++       where t.line <> ''
++       order by t.n
++       limit 1
++    ),
++    'Untitled'
++  )
++$$;
++
++-- Backfill existing notes (leaves updated_at alone: the note's content has not changed).
++update public.notes set title = public.note_title_from_body(body) where title is null or btrim(title) = '';
++
++alter table public.notes alter column title set not null;
+diff --git a/tests/forge-codex-review-F3.test.ts b/tests/forge-codex-review-F3.test.ts
+new file mode 100644
+index 0000000..c9bb162
+--- /dev/null
++++ b/tests/forge-codex-review-F3.test.ts
+@@ -0,0 +1,87 @@
++import { after, before, test } from 'node:test'
++import assert from 'node:assert/strict'
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import http from 'node:http'
++import { execFile, execFileSync } from 'node:child_process'
++import { promisify } from 'node:util'
++import type { AddressInfo } from 'node:net'
++
++const run = promisify(execFile)
++const SCRIPT = path.resolve(import.meta.dirname, '..', 'scripts', 'forge-codex-review.mjs')
++
++// A stand-in for the OpenAI Responses endpoint (the external service, not the code under test):
++// it records every request body and answers with an empty, valid findings list.
++let server: http.Server
++let baseUrl = ''
++const requests: { input: string }[] = []
++
++before(async () => {
++  server = http.createServer((req, res) => {
++    let body = ''
++    req.on('data', (c) => { body += c })
++    req.on('end', () => {
++      requests.push(JSON.parse(body))
++      res.writeHead(200, { 'Content-Type': 'application/json' })
++      res.end(JSON.stringify({ output_text: JSON.stringify({ findings: [] }) }))
++    })
++  })
++  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
++  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
++})
++after(() => server.close())
++
++function git(cwd: string, ...args: string[]) {
++  execFileSync('git', args, { cwd, stdio: 'pipe' })
++}
++
++/** A repo with one commit on main and a feature branch checked out on top of it. */
++function repo(): string {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-f3-'))
++  git(dir, 'init', '-q', '-b', 'main')
++  git(dir, 'config', 'user.email', 't@example.test')
++  git(dir, 'config', 'user.name', 't')
++  git(dir, 'config', 'commit.gpgsign', 'false')
++  fs.writeFileSync(path.join(dir, 'base.ts'), 'export const base = 1\n')
++  git(dir, 'add', '.')
++  git(dir, 'commit', '-q', '-m', 'base')
++  git(dir, 'checkout', '-q', '-b', 'feat')
++  return dir
++}
++
++async function review(cwd: string, extra: string[] = []) {
++  const { stdout } = await run(process.execPath, [SCRIPT, '--mode', 'review', '--base', 'main', ...extra], {
+diff --git a/tests/note-titles.test.ts b/tests/note-titles.test.ts
+new file mode 100644
+index 0000000..b850536
+--- /dev/null
++++ b/tests/note-titles.test.ts
+@@ -0,0 +1,204 @@
++import { after, before, test } from 'node:test'
++import assert from 'node:assert/strict'
++import type { PGlite } from '@electric-sql/pglite'
++import { asUser } from '../lib/db.ts'
++import { applyMigrations, listMigrations } from '../lib/migrate.ts'
++import { archiveNote, createNote, listNotes } from '../lib/notes.ts'
++import { purgeArchivedNotes } from '../jobs/purge-archived-notes.ts'
++import { createUser, freshDb, seedNote, seedProject, type TestUser } from './helpers/db.ts'
++
++const BEFORE_TITLES = ['0001_auth.sql', '0002_projects.sql', '0003_notes.sql', '0004_email_outbox.sql']
++const LONG = 'a'.repeat(100)
++const EMOJI = '😀'.repeat(100)
++
++async function titleOf(db: PGlite, id: string): Promise<string> {
++  const { rows } = await db.query<{ title: string }>('select title from public.notes where id = $1', [id])
++  return rows[0]!.title
++}
++
++// ── backfill (R1, R2) ────────────────────────────────────────────────────────
++
++let legacy: PGlite
++const seeded: Record<string, string> = {}
++
++before(async () => {
++  legacy = await freshDb(BEFORE_TITLES)
++  const user = await createUser(legacy, 'legacy@example.test')
++  const project = await seedProject(legacy, user.id)
++  const bodies: Record<string, string> = {
++    example: '\n  ## Weekly sync \n- item',
++    empty: '',
++    marksOnly: '  \n ### \n\t#\n   ',
++    long: `${LONG}\nsecond`,
++    emoji: EMOJI,
++    crlf: '\r\n  \r\n# Title line \r\nrest',
++    plain: 'Just one line',
++    hashes: '# # nested',
++  }
++  for (const [k, body] of Object.entries(bodies)) {
++    seeded[k] = await seedNote(legacy, { projectId: project, authorId: user.id, body })
++  }
++  const applied = await applyMigrations(legacy)
++  assert.deepEqual(applied, ['0005_note_titles.sql'])
++})
++after(() => legacy.close())
++
++test('titles are added by a new migration, leaving the existing ones unchanged', () => {
++  const files = listMigrations()
++  assert.deepEqual(files.slice(0, 4), BEFORE_TITLES)
++  assert.ok(files.includes('0005_note_titles.sql'))
++})
++
++test('backfill derives titles from the first line with text', async () => {
++  assert.equal(await titleOf(legacy, seeded.example!), 'Weekly sync')
++  assert.equal(await titleOf(legacy, seeded.plain!), 'Just one line')

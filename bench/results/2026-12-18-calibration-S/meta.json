@@ -1,0 +1,35 @@
+{
+  "protocolVersion": 2,
+  "date": "2026-12-18",
+  "calibration": true,
+  "ceilingUsd": 20,
+  "perRunCap": null,
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "arms": [
+    "forge"
+  ],
+  "repeats": 1,
+  "seed": 20261218,
+  "protocolHash": "317125bfe4a96fd3b3a5988ea98aeddbda315a275da9092b3bf1e233416c1509",
+  "edgeHash": "0e0e857eaa102c5bb29cb9ba521a1ee8bc8df2d543ebfbb1da2b07cde10fdb71",
+  "tasks": [
+    "ufo-287"
+  ],
+  "forgeVersion": "0.10.0",
+  "forgeCommit": "d955259",
+  "claudeCodeVersion": "2.1.351 (Claude Code)",
+  "image": "forge-bench:d955259",
+  "network": "container: internal Docker network forge-bench-internal, egress only via allowlisting proxy to registry.npmjs.org:443 and api.anthropic.com:443; grading and proofs with no network",
+  "settingSources": "project,local",
+  "permissionMode": "bypassPermissions",
+  "configDir": "fresh per run (container)",
+  "bgWaitCeilingMs": 0,
+  "modelCutoff": "2026-06",
+  "auth": "FORGE_BENCH_ANTHROPIC_API_KEY, passed by name to the session as ANTHROPIC_API_KEY",
+  "planned": 1,
+  "spentUsd": 4.48,
+  "partial": false,
+  "skipped": 0,
+  "completed": 1
+}

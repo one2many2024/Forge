@@ -1,0 +1,59 @@
+{
+  "id": "express-6196",
+  "kind": "real",
+  "type": "refactor",
+  "filesChanged": 3,
+  "size": "M",
+  "postCutoff": false,
+  "source": {
+    "repo": "expressjs/express",
+    "license": "MIT",
+    "url": "https://github.com/expressjs/express",
+    "pr": 6196,
+    "issue": null,
+    "parentSha": "43020ff2753477a5abc75a72931a807503d31bbf",
+    "mergeSha": "b11122be85377375465b2aa103da43301e56f128",
+    "mergedAt": "2025-01-02"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --before=2025-01-03",
+  "testCmd": "npx mocha --require test/support/env --reporter dot --check-leaks {file}",
+  "checks": [
+    {
+      "name": "lint",
+      "cmd": "npm run lint"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "test/Route.js",
+      "sha256": "a481f1e30997c28a8c2a5fdcf420d9d7b1f1a65eb4caa44c99f259b98d452a91"
+    },
+    {
+      "path": "test/Router.js",
+      "sha256": "68ed09e8ebc4d9c664c54640081517d5e3af56a5058a2efa75a1e6b747dad1f5"
+    },
+    {
+      "path": "test/app.router.js",
+      "sha256": "63118f5e64d53cb063bea7b3051918cdd2afd5f8abc2207afc50f84e6a6c1083"
+    },
+    {
+      "path": "test/res.send.js",
+      "sha256": "c140f7317ef4fb2066f9f98a66a0bd37862af8b491caf9c08d18dcd29dd460e4"
+    }
+  ],
+  "preTests": [
+    "test/app.all.js",
+    "test/app.head.js",
+    "test/app.options.js",
+    "test/app.route.js",
+    "test/utils.js"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

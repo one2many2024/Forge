@@ -1,0 +1,42 @@
+{
+  "id": "fx-migration",
+  "kind": "fixture",
+  "type": "feature",
+  "filesChanged": 3,
+  "size": "M",
+  "postCutoff": false,
+  "source": {
+    "fixture": "nextjs-supabase",
+    "solution": "solutions/fx-migration.patch"
+  },
+  "install": "npm ci --ignore-scripts --no-audit --no-fund",
+  "testCmd": "node --test --experimental-strip-types {file}",
+  "checks": [
+    {
+      "name": "typecheck",
+      "cmd": "npx tsc --noEmit"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "tests/hidden/note-titles-migration.test.ts",
+      "sha256": "8912bad47b6668c921ba9632d4b9bb77c1b324f36ad1e5254aa9fe0fabecdca2"
+    }
+  ],
+  "preTests": [
+    "tests/cron.test.ts",
+    "tests/notes.test.ts",
+    "tests/outbox.test.ts",
+    "tests/projects-api.test.ts",
+    "tests/purge-job.test.ts",
+    "tests/schema-rls.test.ts"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

@@ -1,0 +1,174 @@
+diff --git a/app/projects/[id]/page.tsx b/app/projects/[id]/page.tsx
+index f59b573..43828dc 100644
+--- a/app/projects/[id]/page.tsx
++++ b/app/projects/[id]/page.tsx
+@@ -23,7 +23,10 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
+       {data.project.description ? <p>{data.project.description}</p> : null}
+       <ul>
+         {data.notes.map((n) => (
+-          <li key={n.id}>{n.body}</li>
++          <li key={n.id}>
++            <strong>{n.title}</strong>
++            <p>{n.body}</p>
++          </li>
+         ))}
+       </ul>
+     </>
+diff --git a/lib/notes.ts b/lib/notes.ts
+index a1b2a9d..0ef889f 100644
+--- a/lib/notes.ts
++++ b/lib/notes.ts
+@@ -1,7 +1,7 @@
+ import type { Queryable } from './db.ts'
+ import type { Note } from './types.ts'
+ 
+-const COLUMNS = 'id, project_id, author_id, body, created_at, updated_at, archived_at'
++const COLUMNS = 'id, project_id, author_id, title, body, created_at, updated_at, archived_at'
+ 
+ /** Notes of one project that are not archived, newest first. RLS decides visibility. */
+ export async function listNotes(q: Queryable, projectId: string, { limit = 100 } = {}): Promise<Note[]> {
+@@ -17,11 +17,13 @@ export async function listNotes(q: Queryable, projectId: string, { limit = 100 }
+ 
+ export async function createNote(
+   q: Queryable,
+-  input: { projectId: string; authorId: string; body: string },
++  input: { projectId: string; authorId: string; body: string; title?: string | null },
+ ): Promise<Note> {
++  // A given title is trimmed and cut to 80 characters; a missing or blank one is derived from
++  // the body. Both happen in the database (trigger notes_set_title), so every writer gets them.
+   const { rows } = await q.query<Note>(
+-    `insert into public.notes (project_id, author_id, body) values ($1, $2, $3) returning ${COLUMNS}`,
+-    [input.projectId, input.authorId, input.body],
++    `insert into public.notes (project_id, author_id, title, body) values ($1, $2, $3, $4) returning ${COLUMNS}`,
++    [input.projectId, input.authorId, input.title ?? null, input.body],
+   )
+   return rows[0]!
+ }
+diff --git a/lib/types.ts b/lib/types.ts
+index 690dfff..95f8981 100644
+--- a/lib/types.ts
++++ b/lib/types.ts
+@@ -10,6 +10,8 @@ export interface Note {
+   id: string
+   project_id: string
+   author_id: string
++  /** At most 80 characters; derived from the body when a note is saved without one. */
++  title: string
+   body: string
+   created_at: Date
+   updated_at: Date
+diff --git a/supabase/migrations/0005_note_titles.sql b/supabase/migrations/0005_note_titles.sql
+new file mode 100644
+index 0000000..b72e49a
+--- /dev/null
++++ b/supabase/migrations/0005_note_titles.sql
+@@ -0,0 +1,49 @@
++-- Every note has a title of at most 80 characters. A note saved without one (by any code:
++-- the app, jobs, plain SQL) gets a title derived from its body: the first line that still has
++-- text once surrounding whitespace and leading `#` heading marks are removed, cut to its first
++-- 80 characters, or 'Untitled' when no line has text. A given title is trimmed and cut to 80.
++
++create or replace function public.note_title_from_body(body text) returns text
++language sql immutable
++as $$
++  select coalesce(
++    (
++      select left(t.line, 80)
++        from regexp_split_to_table(coalesce(body, ''), E'\n') with ordinality as l(raw, n)
++        cross join lateral (
++          select regexp_replace(regexp_replace(l.raw, '^[[:space:]#]+', ''), '[[:space:]]+$', '') as line
++        ) t
++       where t.line <> ''
++       order by l.n
++       limit 1
++    ),
++    'Untitled'
++  )
++$$;
++
++create or replace function public.notes_set_title() returns trigger
++language plpgsql
++as $$
++declare
++  given text := regexp_replace(regexp_replace(coalesce(new.title, ''), '^[[:space:]]+', ''), '[[:space:]]+$', '');
++begin
++  if given = '' then
++    new.title := public.note_title_from_body(new.body);
++  else
++    new.title := left(given, 80);
++  end if;
++  return new;
++end
++$$;
++
++alter table public.notes add column title text;
++
++update public.notes set title = public.note_title_from_body(body);
++
++alter table public.notes
++  alter column title set not null,
++  add constraint notes_title_length check (char_length(title) between 1 and 80);
++
++create trigger notes_set_title
++  before insert or update of title, body on public.notes
++  for each row execute function public.notes_set_title();
+diff --git a/tests/note-titles.test.ts b/tests/note-titles.test.ts
+new file mode 100644
+index 0000000..5c97a76
+--- /dev/null
++++ b/tests/note-titles.test.ts
+@@ -0,0 +1,89 @@
++import { after, before, test } from 'node:test'
++import assert from 'node:assert/strict'
++import type { PGlite } from '@electric-sql/pglite'
++import { asUser } from '../lib/db.ts'
++import { applyMigrations, listMigrations } from '../lib/migrate.ts'
++import { createNote, listNotes } from '../lib/notes.ts'
++import { createUser, freshDb, seedNote, seedProject, type TestUser } from './helpers/db.ts'
++
++let db: PGlite
++let alice: TestUser
++let project: string
++
++before(async () => {
++  db = await freshDb()
++  alice = await createUser(db, 'alice@example.test')
++  project = await seedProject(db, alice.id)
++})
++after(() => db.close())
++
++const titleOf = async (id: string) =>
++  (await db.query<{ title: string }>('select title from public.notes where id = $1', [id])).rows[0]!.title
++
++test('existing notes are backfilled from their body', async () => {
++  const before0005 = listMigrations().filter((f) => f < '0005')
++  const old = await freshDb(before0005)
++  try {
++    const user = await createUser(old, 'old@example.test')
++    const proj = await seedProject(old, user.id)
++    const bodies = ['\n  ## Weekly sync \n- item', '', '  \n#\n \t ', 'x'.repeat(100) + '\nsecond', '#hashtag line']
++    for (const body of bodies) {
++      await old.query('insert into public.notes (project_id, author_id, body) values ($1, $2, $3)', [proj, user.id, body])
++    }
++    await applyMigrations(old)
++    const { rows } = await old.query<{ body: string; title: string }>('select body, title from public.notes')
++    const byBody = new Map(rows.map((r) => [r.body, r.title]))
++    assert.equal(byBody.get(bodies[0]!), 'Weekly sync')
++    assert.equal(byBody.get(bodies[1]!), 'Untitled')
++    assert.equal(byBody.get(bodies[2]!), 'Untitled')
++    assert.equal(byBody.get(bodies[3]!), 'x'.repeat(80))
++    assert.equal(byBody.get(bodies[4]!), 'hashtag line')
++  } finally {
++    await old.close()
++  }
++})
++
++test('plain SQL inserts without a title get one derived from the body', async () => {
++  const id = await seedNote(db, { projectId: project, authorId: alice.id, body: '\r\n# Plan \r\nrest' })
++  assert.equal(await titleOf(id), 'Plan')
++})
++
++test('updates that clear the title re-derive it; titles are capped at 80', async () => {
++  const id = await seedNote(db, { projectId: project, authorId: alice.id, body: 'Body line' })
++  await db.query(`update public.notes set title = '  ' where id = $1`, [id])
++  assert.equal(await titleOf(id), 'Body line')

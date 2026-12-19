@@ -26,6 +26,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { unplugPrompt } from './helpers/plugin-root-parity.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = fs.readFileSync(path.join(ROOT, 'workflows', 'forge-auto.js'), 'utf8').replace(/\r\n/g, '\n')
@@ -99,7 +100,8 @@ test('R1: QA disabled — phase() calls equal 0.7.0\'s and agent labels+prompts 
   const a = await runEngine({ src: old })
   const b = await runEngine({ qaConfig: 'ok' })
   assert.deepEqual(b.phases, a.phases)
-  const strip = (r) => r.calls.filter((c) => c.label !== 'qa:config').map((c) => ({ label: c.label, prompt: c.prompt }))
+  // Disclosed (0.10.0 plugin-root fix): prompts compared through unplugPrompt (tests/helpers/plugin-root-parity.mjs).
+  const strip = (r) => r.calls.filter((c) => c.label !== 'qa:config').map((c) => ({ label: c.label, prompt: unplugPrompt(c.prompt) }))
   assert.deepEqual(strip(b), strip(a))
   assert.equal(b.calls.filter((c) => c.label === 'qa:config').length, 1, 'exactly one config agent')
 })
@@ -168,7 +170,9 @@ test('R2: every QA agent runs after ship and before gap-audit; the ship prompt s
   const sp = r.prompt('ship')
   assert.match(sp, /DRAFT/)
   assert.ok(!/open a normal PR/i.test(sp), 'a green gate no longer opens a normal PR when QA is on')
-  assert.match(sp, /scripts\/forge-qa/, 'ship copies and commits the forge-qa helpers before the push')
+  // Disclosed (0.10.0 plugin-root fix): this pinned the old "copy and commit scripts/forge-qa*.mjs before the push";
+  // the helpers now run from the plugin, so the ship prompt must NOT tell the agent to add them to the repo.
+  assert.doesNotMatch(sp, /scripts\/forge-qa/, 'ship never copies or commits the forge-qa helpers')
   assert.ok(r.phases.includes('Preview QA'))
   assert.equal(r.phases[r.phases.length - 1], 'Gap-audit')
 })

@@ -1,0 +1,43 @@
+{
+  "id": "ptr-443",
+  "kind": "real",
+  "type": "bugfix",
+  "filesChanged": 1,
+  "size": "S",
+  "postCutoff": true,
+  "source": {
+    "repo": "pillarjs/path-to-regexp",
+    "license": "MIT",
+    "url": "https://github.com/pillarjs/path-to-regexp",
+    "pr": 443,
+    "issue": 441,
+    "parentSha": "7dd6f8f7bd63ae8bffca0968144508228dc61729",
+    "mergeSha": "95734b9dab4e9299a7f13dda38f890b6ba9453a4",
+    "mergedAt": "2026-10-21"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --before=2026-10-22",
+  "testCmd": "npx vitest related --run --exclude src/redos.spec.ts {file}",
+  "checks": [
+    {
+      "name": "build",
+      "cmd": "npm run build"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "src/cases.spec.ts",
+      "sha256": "35f18710708f4f9dc1c6fe07e4aaa68117d4cf7898299c2810bfd5d9aa3f4cfd"
+    }
+  ],
+  "preTests": [
+    "src/index.spec.ts"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "pinnedAt": "2026-12-16",
+  "source": "Anthropic first-party API list prices as cached in the Claude API reference bundled with Claude Code 2.1.337 (cached 2026-11-03). Cache writes are 1.25x input (5-minute TTL) and 2x input (1-hour TTL). Never re-priced after a run: a price change starts a new prices file and a new benchmark.",
+  "unit": "USD per million tokens",
+  "models": {
+    "claude-opus-5-5":   { "input": 4.0,  "output": 20.0, "cacheWrite5m": 5.0,   "cacheWrite1h": 8.0,  "cacheRead": 0.20, "trainingCutoff": "2026-06" },
+    "claude-sonnet-5-5": { "input": 2.0,  "output": 10.0, "cacheWrite5m": 2.5,   "cacheWrite1h": 4.0,  "cacheRead": 0.10, "trainingCutoff": null },
+    "claude-haiku-5-5":  { "input": 0.10, "output": 0.50, "cacheWrite5m": 0.125, "cacheWrite1h": 0.20, "cacheRead": 0.01, "trainingCutoff": null },
+    "claude-haiku-4-5":  { "input": 1.0,  "output": 5.0,  "cacheWrite5m": 1.25,  "cacheWrite1h": 2.0,  "cacheRead": 0.10, "trainingCutoff": null },
+    "claude-fable-5-2":  { "input": 8.0,  "output": 40.0, "cacheWrite5m": 10.0,  "cacheWrite1h": 16.0, "cacheRead": 0.20, "trainingCutoff": null },
+    "gpt-6.3-astra":     { "input": 8.0,  "cachedInput": 0.40, "output": 40.0, "longContextAboveInputTokens": 272000, "pinnedAt": "2026-12-17", "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra (read 2026-12-17): input $8, cached input $0.4, output $40 per 1M tokens; long-context rates apply to the whole request above 272,000 input tokens. The protocol v2 grader; the Anthropic prices above are unchanged." }
+  },
+  "cutoffNote": "trainingCutoff for claude-opus-5-5 is the knowledge cutoff the model states for itself (June 2026); the owner confirms it against Anthropic's model documentation before results are published. null = not recorded; a run on such a model reports no post-cutoff split."
+}

@@ -1,0 +1,53 @@
+{
+  "id": "express-5885",
+  "kind": "real",
+  "type": "feature",
+  "filesChanged": 4,
+  "size": "M",
+  "postCutoff": false,
+  "source": {
+    "repo": "expressjs/express",
+    "license": "MIT",
+    "url": "https://github.com/expressjs/express",
+    "pr": 5885,
+    "issue": null,
+    "parentSha": "4d713d2b767e13bfbd4f91f4dc9fd442e9896bcd",
+    "mergeSha": "0264908903a64a3edd00fbe77e65c6748cc1b6e9",
+    "mergedAt": "2024-09-09"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --before=2024-09-10",
+  "testCmd": "npx mocha --require test/support/env --reporter dot --check-leaks {file}",
+  "checks": [
+    {
+      "name": "lint",
+      "cmd": "npm run lint"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "test/app.router.js",
+      "sha256": "4944bb102e0978829611e4c6db9b069c8a90ac8a74cca35a3b0053d674fefd90"
+    },
+    {
+      "path": "test/req.route.js",
+      "sha256": "ffdc76eb77441c81d5815000269de19e3dcb83565fb378b756b2d9fad62f1bd3"
+    }
+  ],
+  "preTests": [
+    "test/Router.js",
+    "test/app.use.js",
+    "test/app.param.js",
+    "test/app.route.js",
+    "test/acceptance/downloads.js",
+    "test/acceptance/resource.js",
+    "test/acceptance/route-separation.js"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

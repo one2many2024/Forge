@@ -20,6 +20,10 @@
 // - SKIPPED.md: un-checked the forge-codex-review.test.mjs Open item ("- [x] " -> "- [ ] "):
 //   1 failed, "SKIPPED.md Open items marks the Windows forge-codex-review harness failure fixed in
 //   this branch and keeps the CI gap". Restored; the file passed again.
+// @mutation-verified (2026-12-18, Windows, Part II final step; each mutation applied alone, both version-docs files run, then restored: 39/39 pass)
+// - SKIPPED.md title "(Forge 0.10.0)" -> "(Forge 0.8.0)": 2 failed, "R13: SKIPPED.md is retitled for the current version"
+//   and "R8: SKIPPED.md is titled for the current version and says the node --test count".
+// - SKIPPED.md title with the "(Forge 0.10.0)" suffix removed: the same 2 failed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -31,7 +35,7 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
 const json = (p) => JSON.parse(read(p))
 
 const VERSION = '0.7.0' // history: the 0.7.0 CHANGELOG entry checks below
-const CURRENT = '0.8.0' // the version plugin.json / marketplace.json / SKIPPED.md carry now
+const CURRENT = '0.10.0' // the version plugin.json / marketplace.json carry now (SKIPPED.md is retitled at the branch's final step)
 const PLUGIN = json('.claude-plugin/plugin.json')
 const MARKET = json('.claude-plugin/marketplace.json')
 const README = read('README.md')
@@ -68,7 +72,7 @@ const claudeReviewers = readdirSync(join(ROOT, 'agents'))
 
 // ---------------------------------------------------------------- V1 / V2: versions
 
-test('R8: plugin.json version is 0.8.0 and equals the top "## x.y.z" heading of CHANGELOG.md', () => {
+test(`R8: plugin.json version is ${CURRENT} and equals the top "## x.y.z" heading of CHANGELOG.md`, () => {
   const top = CHANGELOG.match(/^## (\d+\.\d+\.\d+)\s*$/m)
   assert.ok(top, 'CHANGELOG.md has a "## x.y.z" heading')
   assert.equal(PLUGIN.version, CURRENT)
@@ -220,11 +224,14 @@ test('R8: the CHANGELOG 0.7.0 entry carries the gstack "no measured gain" note a
 
 // ---------------------------------------------------------------- V5: SKIPPED.md (R13)
 
-test('R13: SKIPPED.md is retitled for 0.8.0', () => {
+// Retitled at the audit-gap-closure final step (disclosed test change): the title names the version
+// plugin.json carries now, not the 0.8.0 it was written for.
+test('R13: SKIPPED.md is retitled for the current version', () => {
   const title = SKIPPED.split('\n').find((l) => l.startsWith('# '))
   assert.ok(title, 'SKIPPED.md has a title')
-  assert.match(title, /0\.8\.0/)
-  assert.doesNotMatch(title, /0\.7\.0/)
+  assert.equal(PLUGIN.version, CURRENT)
+  assert.ok(title.includes(`Forge ${CURRENT}`), `the title names Forge ${CURRENT}`)
+  assert.doesNotMatch(title, /0\.[78]\.0/, 'no stale version in the title')
 })
 
 test('R13: SKIPPED.md has a table row for every suite the spec names that does not exist in Forge', () => {

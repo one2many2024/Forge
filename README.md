@@ -2,8 +2,35 @@
 
 **One command that ships a feature end to end — with the discipline baked in.**
 
+**How Forge differs** from six official Anthropic plugins, checked against their files at a pinned
+commit (what each does and does not do, with a citation for every cell:
+[docs/COMPARISON.md](docs/COMPARISON.md)):
+
+| Capability | Forge | code-review | pr-review-toolkit | feature-dev | claude-security | security-guidance | ralph-loop |
+|---|---|---|---|---|---|---|---|
+| Plan gate (approve the plan before code) | ✅ build | — | — | ✅ | partial (scope only) | — | — |
+| TDD (tests written first) | ✅ | — | — | — | — | — | partial (prompt advice) |
+| Review battery | ✅ eight reviewers + optional cross-model lens | ✅ | ✅ | partial | ✅ | partial | — |
+| Proven findings (a failing test per bug) | ✅ | — | — | — | partial | — | — |
+| Full gate (lint, typecheck, tests, build) | ✅ | — | — | — | partial | — | — |
+| Evidence per requirement | ✅ | — | — | — | — | — | — |
+| Do-not-merge PR | ✅ | — (comments) | — | — | — | — | — |
+| Preview QA | ✅ opt-in | — | — | — | — | — | — |
+| Gap audit | ✅ | — | — | — | — | — | — |
+| Run summary (+ Value, with the benchmark) | ✅ tokens and time; Value block (no numbers until the benchmark is published) | — | — | partial | — | partial | — |
+
+> **Prerequisite: the babysitter plugin.** `/forge:build` runs on the
+> [babysitter](https://github.com/a5c-ai/babysitter) run engine, so install it before Forge:
+>
+> ```bash
+> claude plugin marketplace add a5c-ai/babysitter
+> claude plugin install --scope user babysitter@a5c.ai
+> ```
+>
+> then restart Claude Code. `/forge:help` checks for it. `/forge:ship` needs the `Workflow` tool instead.
+
 Forge runs a full feature arc — reuse-audit → plan → frozen requirements → test-driven
-implementation → parallel review battery → full quality gate → evidence → do-NOT-merge PR →
+implementation → parallel review battery → proven findings → full quality gate → evidence → do-NOT-merge PR →
 gap-audit → run-summary — on top of the
 [babysitter](https://github.com/a5c-ai/babysitter) run engine. It comes in two modes:
 
@@ -69,6 +96,8 @@ builds. Use **ship** when it's well-scoped and you want to walk away and review 
   lens** (`codex-reviewer`) on non-trivial diffs. That makes eight Claude reviewers plus an
   optional OpenAI second opinion. Every bundled reviewer is launched as `forge:<name>`.
   Every CRITICAL/HIGH/MEDIUM is resolved; false positives are refuted with evidence.
+- **Proven findings** (0.9.0): bug-class findings are proved with a failing test before the vote,
+  fixed at the cause and checked by a fix-breaker — see [Proven findings](#proven-findings).
 - **build** pauses at the design-gate and final sign-off (never auto-approved); **ship** does not.
 - **Full gate** (fix failures — including pre-existing — before proceeding): unit → build → lint →
   typecheck → E2E → any DB/security checks → spec-lock suites, each summarised to pass /
@@ -119,7 +148,7 @@ The review question moves from "does it work?" to "is the proof convincing?". Tw
 2. **Repo-agnostic.** Forge detects what a repo has, degrades gracefully, and never overwrites the
    repo's own PR template.
 
-**Freeze (plan approval).** `node scripts/forge-evidence.mjs freeze` writes
+**Freeze (plan approval).** `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-evidence.mjs freeze` writes
 `.a5c/forge/requirements.json`: from the repo's acceptance spec when one applies
 (`acceptance/*.acceptance.json`, configurable via `.a5c/forge.json` → `acceptanceGlob`), ids and
 text verbatim; otherwise the task prompt's Definition of Done list, verbatim. Plan additions get
@@ -136,7 +165,7 @@ first commit.
   "R4": { "type": "manual",  "reason": "needs a production billing toggle" } }
 ```
 
-**Report (after the gate).** `node scripts/forge-evidence.mjs --base main --branch <working branch>`
+**Report (after the gate).** `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-evidence.mjs --base main --branch <working branch>`
 re-runs every runnable proof with `shell: false` (Jest `-t`, Vitest `-t`, Playwright `-g`,
 `node --test --test-name-pattern`, detected from `package.json`; a repo's own
 `npm run verify:acceptance` JSON report is used instead when it exists) and computes:
@@ -162,6 +191,77 @@ runs with `gh`; if none ran it prints ⛔ and adds an open item. The script writ
 `.github/PULL_REQUEST_TEMPLATE.md`, every repo section kept) and `evidence.result.json`, and always
 exits 0: it reports, it doesn't block. In ship, the evidence task is pinned to the working branch
 like the gate, and a branch mismatch forces every row to ⚠️ open.
+
+## Proven findings
+
+A reviewer's finding is a claim. Since 0.9.0 Forge tries to turn each bug-class claim into a test
+that fails because of it, before anyone votes on it or fixes it. The order is
+**Review → Prove → Verify → Resolve**, in both `/forge:build` and `/forge:ship`.
+
+**Which findings.** CRITICAL / HIGH / MEDIUM findings from `code-reviewer`, `security-reviewer`,
+`typescript-reviewer`, `silent-failure-hunter`, `database-reviewer` and `ui-reviewer` (functional
+findings) are proved: the top `prove.max` (default 8) by severity, in a stable order, and in ship
+only as many as the agent headroom allows. The rest are listed as `not proved (over cap)` and go
+to the skeptic vote. Performance, cleanup, design and cross-model findings keep the vote and are
+labelled voted, never proven.
+
+**Prove.** A verifier writes ONE test, in one new file named for the finding, in the repo's own
+framework and conventions, that fails on the branch because of the finding. Its failing
+assertion's message (not the test name) must contain `FORGE-PROOF:<id>` (`F1`, `F2`, …), which ties
+the failure to the finding. `scripts/forge-prove.mjs run` then decides,
+not the agent:
+
+1. it runs the test twice on the head; both runs must be assertion failures on that marker, not a
+   loader or runner error (a flaky pair is `not reproduced`, an import error an `invalid test`; a
+   `SyntaxError` that carries the marker counts, because it can be the bug itself);
+2. it runs a control: the test must pass at the base commit, or, when the code under test is new
+   on the branch (a new file, function or method), a sanity case on ordinary input must pass on the
+   head. A test that fails on the marker at the base too is a failing control, and a base run that
+   cannot be set up is `control unavailable`: both are an `invalid test`;
+3. it records `proven`, `not reproduced` or `invalid test` in `.a5c/forge/prove/<id>.json`, and moves a
+   test that will not be fixed (not proven, or set aside) to `.a5c/forge/prove/<id>.parked/`, so it
+   never turns the gate red.
+
+The proof test runs with `shell: false`, a timeout and without secret-named environment variables
+(keys, tokens, passwords, certificates); the base run happens in a throwaway git worktree. That is
+not an OS sandbox: the head runs can still read files in the repo. Each run that proves something starts with
+`forge-prove.mjs config --reset`, and the ledger only counts this branch's records that match their
+finding; a later run on the same branch that proves nothing leaves the earlier ledger in place, and
+the Evidence section says when it was recorded. A proof test must be a new, regular, untracked and
+not-ignored file outside `.git`, `node_modules` and the ledger dir, or it is neither run nor moved. Anything not proven goes to the vote.
+
+**Worth fixing.** Each proven finding gets a 1–5 score with a reason. Below `prove.minScore`
+(default 3) it is `set aside (proven, low value)` and listed, not fixed. A missing score never
+sets a proven bug aside.
+
+**Fix, then try to break the fix.** In Resolve, one proven finding at a time, a fixer fixes the
+cause (never the proof test) and runs `forge-prove.mjs check-fix`, which re-runs the unchanged
+proof test; an edited proof test is never "fixed". A fresh **fix-breaker** asks: does it fix the
+class, what did it break nearby, does the test still test the bug? It may add one failing test.
+One repair round, then `proven, fix failed` is an open item, and its failing proof test stays in
+the tree, so the gate stays red until the bug is fixed. Passing proof tests stay in the PR as
+regression tests, one per bug. A fix counts only when it is committed.
+
+**Outputs.** The evidence proof type `finding` (`{ "type": "finding", "id": "F1" }`) is computed by
+`forge-evidence.mjs`: ✅ proven and fixed, ❌ proven and not fixed, ⚠️ voted or not reproduced. Any
+status an agent writes is ignored. The ledger lives in the working tree, so these checks catch a
+changed test, a stale or foreign record and drift, not a deliberate forgery of a record (which
+shows in the PR diff). The Evidence section adds a "Proven findings" table with a row
+per proven finding (`file:line`, test name, fix commit, score), and the run summary prints:
+
+```text
+Findings: N raised · P proven · F fixed · S set aside · V voted (R refuted)
+```
+
+**Off switch.** `prove.enabled` false (`.a5c/forge.json` → `"prove": { "enabled": false }`) keeps the 0.8.0 flow
+(every finding voted, then resolved), and `/forge:ship "<task>" --no-prove` does the same for one
+run. `prove.max` (0–50) and `prove.minScore` (1–5) can be set there too.
+
+**Credit.** The method is adapted, in our own words, from
+[anthropics/claude-quickstarts](https://github.com/anthropics/claude-quickstarts)
+`pr-review-crew/GUIDE.md` (MIT, commit `e8af19b80b483eb805b54e1559a3498a32006535`): the sections
+"Prove each bug", "The skeptic", "Fix the code", "Review the fix" and "Repair a failed fix". No
+prompt or code was copied.
 
 ---
 
@@ -227,7 +327,7 @@ Skips the workflow decides itself (`branch unknown`, `agent/budget ceiling`, `QA
 count like an agent failure: QA never reached the preview, so they DO keep the PR draft.
 An agent failure is not a skip: a QA agent that throws or returns nothing ends QA with
 `QA agent <label> failed` and the PR stays draft, with a PR comment giving the reason. In build,
-the evidence table and `node scripts/forge-qa.mjs table` are shown together at the final sign-off,
+the evidence table and `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs table` are shown together at the final sign-off,
 and `gh pr ready` runs after it.
 
 **SHA binding.** QA only tests a preview built from the PR head SHA. A successful GitHub deployment
@@ -268,7 +368,7 @@ finding under "Refuted QA findings". A refuted finding that returns on the re-ru
 signature (type + origin + message + route + viewport) stays refuted; refuting one occurrence
 never clears the same error on another route or viewport.
 
-**verify-head.** `node scripts/forge-qa.mjs verify-head --tested <sha>` gates ready: the tested SHA
+**verify-head.** `node "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-qa.mjs verify-head --tested <sha>` gates ready: the tested SHA
 must be an ancestor of HEAD, and the diff since it may touch only QA's own artifacts
 (`docs/pr/<branch-slug>/qa/*.png`, `.a5c/forge/qa.result.json`, `evidence.md`,
 `evidence.result.json`, `pr-body.md`, `gaps.md`). Anything else re-runs QA (still at most once)
@@ -366,6 +466,49 @@ The workflow decides these itself (ship):
 Playwright comes from the target repo, library API only: Forge never adds it as a dependency,
 never loads the repo's `playwright.config` and never runs its test runner. Agent-driven
 interactive flows (clicking through forms) are out of scope in 0.8.0.
+
+---
+
+## What Forge costs and what you get
+
+Forge spends more tokens than a plain session: a plan, tests first, a review battery, proofs, a
+full gate. Whether that buys enough is a measurement, not a claim, so Forge ships a benchmark
+harness and reports only what it measured. There is **no published run yet**:
+[docs/BENCHMARK.md](docs/BENCHMARK.md) says so, and this README draws no comparison.
+The comparison sentence and the directory listing wait for a full paired run, and on 2026-12-18 the
+owner decided not to fund one, so both wait indefinitely
+([docs/DIRECTORY-SUBMISSION.md](docs/DIRECTORY-SUBMISSION.md)).
+
+- **Protocol v2:** pre-registered in [`bench/PROTOCOL.md`](bench/PROTOCOL.md) before any run under
+  it; its SHA-256 is stamped on every result line and `bench/analyze.mjs` refuses lines with another
+  hash. Two arms on the same tasks: a plain `claude -p` session ("implement this, make sure it builds
+  and its tests pass, commit") and `/forge:ship` run to the end of its process, with the same model,
+  effort and permission mode. A Forge run counts only when Forge's own Workflow state says it
+  finished; an unfinished run is recorded and never scored. There is no per-run cost cap.
+- **Primary metric:** proven defects remaining per task. A blinded grader from another model family
+  reviews each normalised diff, and a defect counts only when its test fails on the result and passes
+  on the task's reference solution, run in a container with no network. Also: hidden PR tests, frozen
+  edge-case tests, security findings introduced, regressions, mutation score of the tests each arm
+  added, unrelated files and diff size, cost and time; and, as a separate metric, the owner's own
+  verdicts on blinded pairs.
+- **Tasks:** real merged PRs from permissively licensed TypeScript/JavaScript repositories, reset to
+  the PR's parent, with the PR's own tests kept hidden until grading; plus six tasks on a small
+  Next.js + Supabase fixture app ([`bench/tasks/`](bench/tasks/), [`bench/fixtures/`](bench/fixtures/)).
+- **Superseded:** protocol v1, its dated amendment and their results (a pilot and a preliminary run)
+  are not a measure of Forge: no Forge run finished its process. See
+  [`bench/SUPERSEDED.md`](bench/SUPERSEDED.md).
+
+**Per run:** the run summary ends with a **Value** block in two separate parts: *Measured in this
+run* (cost, time, findings proven and fixed, gate failures fixed before the push, regressions
+caught) and *Expected compared to not using Forge* (the benchmark's numbers for this run's size
+bucket, labelled as benchmark or estimate, never as a measurement of this run). Until the benchmark
+has at least five tasks of that size it prints one line: `Value: No benchmark data for this task
+size yet`, and no numbers; with no published benchmark, that is every run.
+
+**Bench mode:** `FORGE_BENCH=1` in the environment makes `/forge:ship` commit locally and stop:
+no push, no PR, no Preview QA, no CI wait. It is read from the environment only; `.a5c/forge.json`
+cannot set it. `bench/run.mjs` sets it for the Forge arm and runs every task in a throwaway copy
+with no git remote.
 
 ---
 
@@ -535,6 +678,9 @@ Per-repo settings live in `.a5c/forge.json` (optional; every key is optional):
 | `ui.i18n` | `true` / `false` forces the `HAS_I18N` repo signal; absent or non-boolean means detection |
 | `guard` | `"guard": false` turns the destructive-command guard off for this repo (strict boolean) |
 | `qa` | Preview QA, off unless `qa.enabled` is `true`; every key is in [Preview QA](#preview-qa) |
+| `prove.enabled` | `false` keeps the 0.8.0 flow (no Prove phase); default `true` — see [Proven findings](#proven-findings) |
+| `prove.max` | how many findings are proved per run, 0–50 (default 8, by severity) |
+| `prove.minScore` | 1–5; a proven finding scored below it is set aside, not fixed (default 3) |
 
 Example: `{ "ui": { "rtl": true, "i18n": false }, "guard": false }`.
 
@@ -562,8 +708,21 @@ Repo signals describe the repo, not the diff. They read tracked files only (`git
 
 ## Helper scripts
 
-Portable, dependency-free scripts the arc copies into the target repo's `scripts/` (build) or runs
-from the plugin (ship):
+Portable, dependency-free scripts. In both arcs they run from the plugin's own directory,
+`${CLAUDE_PLUGIN_ROOT}/scripts/` (Claude Code substitutes the plugin's install path into Forge's
+command and agent text; `/forge:ship` passes it to the Workflow as `args.pluginRoot`), with the
+target repo as the working directory. Each script finds its siblings (the codex schemas, the
+modules it imports) next to itself, and reads and writes only the repo it runs in.
+
+**Forge adds no files of its own to your repo, and your PR never contains them.** Until 0.10.0 the
+prompts copied these scripts into the repo's `scripts/` "on first use", so they ended up in the
+PR. Copies already committed in the target repo by an earlier Forge are left alone and never run:
+every command names the plugin's path, so the plugin's version wins and behaviour matches the
+installed plugin. Delete those copies whenever you like. As a safety net, the fast gate of both
+arcs runs `bash "${CLAUDE_PLUGIN_ROOT}"/scripts/forge-scope.sh --check-helpers <base>`, which fails
+when the branch adds `scripts/forge-*` or `scripts/gate-summary.sh` (committed, staged or
+untracked) to a repo that is not Forge itself. The `.a5c/forge/` run artifacts are intentional
+and stay.
 
 - **`forge-scope.sh`** — computes the changed-file set + the `TOUCHES_DB/API/AUTH/PERF/UI` diff
   flags that scope the review battery and gate its conditional lenses, plus the `HAS_RTL` /
@@ -577,6 +736,10 @@ from the plugin (ship):
   picks the backend, calls the model, normalises the output into one fail-open JSON envelope.
 - **`forge-evidence.mjs`** — freezes the requirements at plan approval, then re-runs every declared
   proof and renders the PR's Evidence section into the repo's own PR template.
+- **`forge-prove.mjs`** — proven findings: `config` reads `prove.*`, `run` runs a proof test twice on
+  the head plus a control and records proven / not reproduced / invalid, `check-fix` re-runs the
+  unchanged proof test after the fix, `record` writes the findings ledger and `line` prints the run
+  summary's `Findings:` line. One JSON line per call; always exits 0 (a usage error exits 2).
 - **`forge-qa.mjs`** — Preview QA's deterministic half: `config` reads the `qa` block of
   `.a5c/forge.json` (off unless `qa.enabled` is `true`), and `resolve` picks the preview to test,
   bound to the PR head SHA — the GitHub deployment's own URL first, a `previewUrl` template only
@@ -631,7 +794,7 @@ from the plugin (ship):
   which adds a skipped run (only a skip) to `SKIPPED.md` → `## Open items`, idempotently, and
   `forge-qa.mjs table`, the Markdown QA table (route, viewport, status, failing findings,
   screenshot) shown with the evidence table at the build sign-off.
-- **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript).
+- **`forge-summary.mjs`** — the Phase D run-summary / token meter (Node; reads the session transcript). Ends with the Value block from **`forge-value.mjs`** (pure; reads `docs/benchmark-summary.json` when published).
 - **`forge-guard.mjs`** — the destructive-command guard (see above). Runs from the plugin as the
   `PreToolUse` hook in every session and is never copied; `--mark-unattended` /
   `--clear-unattended <id>` is the marker CLI `commands/ship.md` calls.

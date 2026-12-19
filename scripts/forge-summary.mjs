@@ -28,6 +28,16 @@
 //              `QA:` line right after Evidence: "not configured" unless .a5c/forge.json has
 //              qa.enabled === true, else "⚠️ skipped — <reason>", "⚠️ open — <why>" (no rows, or
 //              HEAD moved past the tested commit) or "<routes>×<viewports>, <n> findings".
+//   --findings-dir  where forge-prove.mjs keeps its ledger (default .a5c/forge). Prints the
+//              `Findings: N raised · P proven · F fixed · S set aside · V voted (R refuted)` line
+//              right after QA, computed by forge-prove.mjs; "not recorded" when there is no ledger.
+//   --benchmark  the published benchmark summary (default: this plugin's docs/benchmark-summary.json).
+//              Prints the Value block right after Findings (scripts/forge-value.mjs): one line
+//              "Value: No benchmark data for this task size yet" when there is no file or the
+//              run's size bucket has under 5 tasks; else "Measured in this run" and, separately,
+//              "Expected compared to not using Forge" with every number labelled benchmark/estimate.
+//   --gate-fixes, --regressions-caught  counts from the workflow result for the measured part
+//              ("not recorded" without them).
 //   --codex-lens  the ship workflow result's `codexLens` as JSON. Without it, the cross-model
 //              line falls back to the envelopes forge-codex-review.mjs persists in
 //              <git-dir>/forge/, and otherwise says "not recorded". It never guesses.
@@ -38,6 +48,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { execSync, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 // ── args ─────────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2)
@@ -363,6 +374,45 @@ async function qaLine() {
 }
 const qa = await qaLine()
 
+// ── proven findings (computed by forge-prove.mjs from its ledger; loaded only when one exists) ──
+async function findingsSummaryLine() {
+  const dir = path.resolve(CWD, arg('--findings-dir', path.join('.a5c', 'forge')))
+  if (!fs.existsSync(path.join(dir, 'findings.json')) && !fs.existsSync(path.join(dir, 'prove'))) return 'Findings: not recorded'
+  try {
+    const mod = await import('./forge-prove.mjs')
+    return mod.findingsLine(mod.loadLedger(dir, { branch: git('rev-parse --abbrev-ref HEAD') || null, since: SINCE_RAW }))
+  } catch (e) {
+    return `Findings: not recorded (forge-prove.mjs could not be loaded: ${String(e && e.message ? e.message : e).split('\n')[0].slice(0, 100)})`
+  }
+}
+const findingsSummary = await findingsSummaryLine()
+
+// ── Value block (measured vs expected; scripts/forge-value.mjs) ────────────────
+async function valueLines() {
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  const v = await import('./forge-value.mjs')
+  let benchmark = null
+  try { benchmark = JSON.parse(fs.readFileSync(path.resolve(arg('--benchmark', path.join(here, '..', 'docs', 'benchmark-summary.json'))), 'utf-8')) } catch { /* no published benchmark */ }
+  const changedSourceFiles = v.countSourceFiles(changed)
+  const probe = v.valueBlock({ benchmark, changedSourceFiles })
+  if (probe.length === 1) return probe // no data: one line, nothing measured is computed
+  const num = (k) => { const x = Number(arg(k, '')); return arg(k, null) !== null && Number.isFinite(x) ? x : undefined }
+  const fm = findingsSummary.match(/(\d+) proven · (\d+) fixed/)
+  let costUsd
+  try {
+    const { costFromTranscripts } = await import('../bench/lib/runner.mjs')
+    const prices = JSON.parse(fs.readFileSync(path.join(here, '..', 'bench', 'prices.json'), 'utf-8'))
+    const wf = arg('--workflow', null) || newestWorkflowDir(CWD)
+    const files = [sessionFile, ...(wf && fs.existsSync(wf) ? fs.readdirSync(wf).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(wf, f)) : [])]
+    const c = costFromTranscripts(files, prices)
+    if (!c.unpriced.length && SINCE === null) costUsd = c.usd // whole-file cost is per run only without --since scoping
+  } catch { /* cost not recorded */ }
+  return v.valueBlock({ benchmark, changedSourceFiles, measured: {
+    costUsd, minutes: dur ?? undefined, findings: fm ? { proven: Number(fm[1]), fixed: Number(fm[2]) } : undefined,
+    gateFixes: num('--gate-fixes'), regressionsCaught: num('--regressions-caught'),
+  } })
+}
+
 // ── render ─────────────────────────────────────────────────────────────────────
 const dur = (orch.firstTs && orch.lastTs) ? Math.round((Date.parse(orch.lastTs) - Date.parse(orch.firstTs)) / 60000) : null
 const pad = (s, n) => String(s).padEnd(n)
@@ -393,6 +443,8 @@ L.push(`Verdict: ${verdict} — ${why}.`)
 L.push(crossModel)
 L.push(evidence)
 L.push(qa)
+L.push(findingsSummary)
+L.push(...(await valueLines()))
 L.push('')
 if (!skipped.section) {
   L.push('Open items (SKIPPED.md): none parseable — add a `## Open items` section with `- [ ]`')

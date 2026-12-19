@@ -1,0 +1,46 @@
+{
+  "id": "hono-3359",
+  "kind": "real",
+  "type": "refactor",
+  "filesChanged": 2,
+  "size": "S",
+  "postCutoff": false,
+  "source": {
+    "repo": "honojs/hono",
+    "license": "MIT",
+    "url": "https://github.com/honojs/hono",
+    "pr": 3359,
+    "issue": null,
+    "parentSha": "fa1954001c6cd451f9879bc1d022d9c85531810e",
+    "mergeSha": "1db161e34392f840099bc32ef651ad1da2abf07f",
+    "mergedAt": "2024-09-03"
+  },
+  "install": "npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps --before=2024-09-04",
+  "testCmd": "npx vitest run --coverage.enabled=false {file}",
+  "checks": [
+    {
+      "name": "typecheck",
+      "cmd": "npx tsc --noEmit"
+    }
+  ],
+  "hiddenTests": [
+    {
+      "path": "src/utils/basic-auth.test.ts",
+      "sha256": "76cc78a1d0f43e206ba0de0756fd2647ace658ac5d3e41105754b60ca06ba701"
+    }
+  ],
+  "preTests": [
+    "src/middleware/basic-auth/index.test.ts",
+    "src/middleware/bearer-auth/index.test.ts",
+    "src/utils/buffer.test.ts",
+    "src/utils/encode.test.ts"
+  ],
+  "validation": {
+    "date": "2026-12-16",
+    "preTestsPassAtParent": true,
+    "hiddenFailAtParent": true,
+    "hiddenPassAtRef": true,
+    "checksPassAtRef": true,
+    "ok": true
+  }
+}

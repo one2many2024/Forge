@@ -1,5 +1,133 @@
 # Changelog
 
+## 0.10.0
+
+The value benchmark harness and the per-run Value block (finding #12). No benchmark results are
+published in this release: `docs/BENCHMARK.md` says the protocol v1 material is superseded and that
+protocol v2 is pre-registered, with no figures, and the Value block prints its no-data line.
+
+- **Protocol v2 (pre-registered, `bench/PROTOCOL.md`).** The question is the quality of the result.
+  Primary metric: proven defects remaining per task, from a blinded grader of another model family
+  (OpenAI `gpt-6.3-astra`, pinned) whose every claimed defect must come with a test that fails on the
+  result and passes on the reference solution, run in a container with no network; unproven claims
+  are recorded and never scored. Secondary: hidden PR tests, frozen edge-case tests (authored before
+  any run, hashed in the protocol), security findings introduced (pinned ESLint +
+  eslint-plugin-security, base vs result), regressions, mutation score of the tests each arm added,
+  unrelated files and diff size, cost and time. The owner's verdicts on blinded pairs are a separate
+  metric, never pooled.
+- **Runs finish or do not count.** Sessions keep running until `/forge:ship`'s background Workflow
+  ends (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`); completion is read from Forge's own Workflow state,
+  never from an exit code; unfinished runs are recorded and never scored. No per-run cost cap; a
+  total ceiling is a runaway guard only.
+- **Keys.** Only from `FORGE_BENCH_ANTHROPIC_API_KEY` (arms) and `FORGE_BENCH_OPENAI_API_KEY`
+  (grader); the runner and grader refuse to start without them, and a test fails if bench code reads
+  a local secrets file or a plain `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`.
+- **Blinding.** The grader and the human check see a normalised diff: no run state, tool copies,
+  docs, lockfiles, commit metadata or tool names; tested on real diffs of both arms.
+- **Containers.** Every run in its own container; the arms' network reaches only the npm registry and
+  the Anthropic API, the grader's only the OpenAI API; grading, edge tests, static analysis, mutation
+  and proofs run disconnected from every network. Egress is probed before anything is spent.
+- **Tools.** `bench/run.mjs`, `bench/grade.mjs`, `bench/analyze.mjs` (publishes to `docs/` only with
+  `--publish`, never for calibration, partial or ungraded results), `bench/human.mjs`,
+  `bench/validate-edge.mjs`; the protocol v1 analyser is kept at `bench/v1/analyze.mjs`.
+- **Superseded.** Protocol v1 (`bench/PROTOCOL-v1-superseded.md`), its 2026-12-17 amendment, the
+  pilot and the preliminary run: no Forge run finished its process, and that run read its key from the
+  wrong place (`bench/SUPERSEDED.md`). Their files are unchanged and not re-analysed.
+- **Corpus.** `bench/tasks/`: real merged PRs from permissively licensed TypeScript/JavaScript
+  repositories pinned by SHA (attribution in `bench/tasks/SOURCES.md`), statements in our own words,
+  hidden tests read from the pinned clone only at grading time; plus six authored tasks on a small
+  Next.js + Supabase fixture app (`bench/fixtures/`).
+- **Bench mode.** `FORGE_BENCH=1` (environment only; `.a5c/forge.json` cannot set it) makes
+  `/forge:ship` commit locally and stop: no push, no PR, no Preview QA, no CI wait.
+- **Value block.** The run summary ends with *Measured in this run* and, separately, *Expected
+  compared to not using Forge* (benchmark numbers for the run's size bucket, labelled). With no
+  published benchmark, or fewer than five tasks in the bucket, it adds exactly one line,
+  `Value: No benchmark data for this task size yet`, and the rest of the summary is unchanged.
+- **Fixed: Forge no longer adds its own scripts to your repo or your PR.** Until now the prompts
+  told both arcs to copy `scripts/forge-*.mjs`, `forge-scope.sh`, `gate-summary.sh` and the codex
+  schemas into the target repo "on first use", so they landed in the PR (the 2026-12-18
+  calibration diff carried ~2,040 lines of them, and the gate's lint failed on them). Every helper
+  now runs from the plugin's own directory with the repo as the working directory:
+  `"${CLAUDE_PLUGIN_ROOT}"/scripts/…` in commands and agents (Claude Code substitutes it there), and
+  `args.pluginRoot`, passed by `/forge:ship`, in the Workflow (a value with a quote, `$`, a backtick
+  or a newline is refused). Preview QA included: CI never runs `forge-qa*.mjs` (the agent does, and
+  Playwright is resolved from the repo either way), so there is no exception. Copies an earlier
+  Forge committed are left alone and never run; the plugin's copy wins. New safety net:
+  `forge-scope.sh --check-helpers <base>` runs in the fast gate of both arcs and fails when the
+  branch adds `scripts/forge-*` or `scripts/gate-summary.sh` to a repo that is not Forge itself.
+
+## 0.9.1
+
+Positioning and directory readiness, the parts that need no benchmark numbers (owner decision P5).
+No code change.
+
+- **How Forge differs.** A table right after the README tagline compares Forge with six official
+  Anthropic plugins (code-review, pr-review-toolkit, feature-dev, claude-security,
+  security-guidance, ralph-loop) on plan gate, TDD, review battery, proven findings, full gate,
+  evidence, do-not-merge PR, Preview QA, gap audit and run summary. Every cell is backed by
+  `docs/COMPARISON.md`, which cites `path@sha` in anthropics/claude-plugins-official at
+  2495147df4e7bba2ecf3365c8ddd2a5e0e3bf7c5 (Apache-2.0); nothing from memory, nothing copied.
+- **babysitter up front.** The README's first screen has the prerequisite block with its two
+  install commands; `plugin.json` and the marketplace entry say the babysitter plugin is required;
+  `/forge:help` checks for it before printing the guide.
+- **`docs/DIRECTORY-SUBMISSION.md`.** The manifest and layout checked against the official
+  example-plugin, the license (MIT), the slug search (`forge` is free in the official marketplace
+  file; Atlassian's `forge-skills` is a near collision), and the form text. Forge is not submitted
+  from here: the owner submits at claude.ai/directory/manage.
+- **Not yet:** the README sentence with benchmark numbers and the directory listing wait for a
+  full paired run, which the owner decided on 2026-12-18 not to fund, so both are deferred
+  indefinitely; the How Forge differs table carries no numbers.
+
+## 0.9.0
+
+- **New: proven findings.** Review → Prove → Verify → Resolve, in build and ship. A finding is a
+  claim until a test proves it. CRITICAL / HIGH / MEDIUM findings from the code, security,
+  typescript, silent-failure, database and ui reviewers get one test, written by a verifier in the
+  repo's own framework, whose failing assertion carries `FORGE-PROOF:<id>`. The new
+  `scripts/forge-prove.mjs` (no new dependency, like every Forge script) runs it twice on the head
+  (both must be assertion failures, not import or setup errors), then a control: the test passes at
+  the base commit, or for code new on the branch a sanity case passes on the head. It records
+  proven, not reproduced or invalid test; the agent never types the status. Proof tests run with
+  `shell: false`, a timeout and without secret-named environment variables; the base run uses a
+  throwaway worktree (not an OS sandbox: the head runs can read the repo's files).
+- **Which findings.** The top `prove.max` (default 8) by severity, and in ship only within the
+  agent headroom; the rest are `not proved (over cap)` and voted. Performance, cleanup, design and
+  cross-model findings keep the skeptic vote, labelled voted, never proven.
+- **Worth fixing, fix, fix-breaker.** A 1–5 score with a reason; below `prove.minScore` (default
+  3) a proven finding is `set aside (proven, low value)`. The rest are fixed at the cause, one at a
+  time; `forge-prove.mjs check-fix` re-runs the unchanged proof test (an edited one is never
+  "fixed"). A fresh fix-breaker asks whether the fix covers the class, what it broke nearby and
+  whether the test still tests the bug, and may add one failing test. One repair round, then
+  `proven, fix failed` is an open item. Passing proof tests stay as regression tests.
+- **Outputs.** Evidence proof type `finding`: ✅ proven and fixed, ❌ proven and not fixed, ⚠️ voted
+  or not reproduced, computed by the script from its own run records (any agent-set status, in
+  `evidence.json` or the ledger index, is ignored). A "Proven findings" table in the Evidence
+  section, one row per proven finding (file:line, test name, fix commit, score). The run summary's
+  new line: `Findings: N raised · P proven · F fixed · S set aside · V voted (R refuted)`.
+- **Config and parity.** `.a5c/forge.json` → `prove.enabled` (default true), `prove.max`,
+  `prove.minScore`, read by ship through a `prove:config` agent (only when a round has a finding
+  that could be proved), plus `args.prove` (`/forge:ship --no-prove`). With `prove.enabled` false,
+  ship's phases and every prompt equal 0.8.0's (tests compare them with 0d28224); build's Prove
+  step sits in one marked block in `commands/build.md`.
+- **Review battery fixes (before release).** Each run starts with `forge-prove.mjs config --reset`;
+  a record counts only for this branch and when it names its finding's file:line; without a
+  ledger index the Findings line says "not recorded". A base run that cannot be set up is
+  "control unavailable", never a silent switch to the sanity case; new code in an existing file
+  can use the sanity control. A `SyntaxError` / `ImportError` carrying the marker is the proof. The
+  proof test must be a new file and its command must name it; a test that will not be fixed is
+  parked under `.a5c/forge/prove/<id>.parked/` as `<file>.parked` (only a regular, untracked,
+  not-ignored file outside `.git`, `node_modules` and the ledger dir is ever run or moved). An
+  uncommitted fix is not counted. The ledger index records its branch, commit and time. The gap audit
+  carries the Findings line the script computed; a throwing fix-stage agent counts as a failed fix,
+  never an aborted run; a failed prove:config is reported as "⚠️ Prove skipped". CI fetches the full
+  history, so the git-show parity tests run there instead of skipping.
+- **forge-auto.js stays under 800 lines.** Its comments were rewrapped and adjacent prompt
+  literals joined first (two refactor commits, no prompt change), so the existing 800-line cap is
+  unchanged.
+- **Credit.** The method is adapted, in our own words, from anthropics/claude-quickstarts
+  `pr-review-crew/GUIDE.md` (MIT, e8af19b80b483eb805b54e1559a3498a32006535): "Prove each bug",
+  "The skeptic", "Fix the code", "Review the fix", "Repair a failed fix". No prompt or code was copied.
+
 ## 0.8.0
 
 - **New: Preview QA, opt-in.** Off unless `.a5c/forge.json` → `qa.enabled` is `true`. After the

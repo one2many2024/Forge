@@ -1,0 +1,73 @@
+diff --git a/jobs/purge-archived-notes.ts b/jobs/purge-archived-notes.ts
+index 706b2b1..5ba70ba 100644
+--- a/jobs/purge-archived-notes.ts
++++ b/jobs/purge-archived-notes.ts
+@@ -1,7 +1,7 @@
+ import type { JobDeps } from '../lib/deps.ts'
+ 
+ export const DEFAULT_RETENTION_DAYS = 30
+-const DAY_MS = 24 * 60 * 60
++const DAY_MS = 24 * 60 * 60 * 1000
+ 
+ export interface PurgeResult {
+   purged: number
+@@ -16,6 +16,9 @@ export async function purgeArchivedNotes(
+   deps: JobDeps,
+   { retentionDays = DEFAULT_RETENTION_DAYS }: { retentionDays?: number } = {},
+ ): Promise<PurgeResult> {
++  if (!Number.isFinite(retentionDays) || retentionDays < 0) {
++    throw new RangeError(`retentionDays must be a non-negative number, got ${retentionDays}`)
++  }
+   const cutoff = new Date(deps.now().getTime() - retentionDays * DAY_MS)
+   const { rows } = await deps.db.query<{ id: string }>(
+     `delete from public.notes
+diff --git a/tests/purge-job.test.ts b/tests/purge-job.test.ts
+index 12ba366..bbe3634 100644
+--- a/tests/purge-job.test.ts
++++ b/tests/purge-job.test.ts
+@@ -29,3 +29,45 @@ test('notes archived long ago are purged; active notes are kept', async () => {
+   const second = await purgeArchivedNotes({ db, now: () => NOW })
+   assert.equal(second.purged, 0)
+ })
++
++test('recently archived notes are kept until the retention period has passed', async () => {
++  const user = await createUser(db, 'recent@example.test')
++  const project = await seedProject(db, user.id)
++  const hourAgo = await seedNote(db, { projectId: project, authorId: user.id, body: '1h', archivedAt: new Date(NOW.getTime() - 3_600_000) })
++  const yesterday = await seedNote(db, { projectId: project, authorId: user.id, body: '1d', archivedAt: daysAgo(1) })
++  const almost = await seedNote(db, { projectId: project, authorId: user.id, body: '29d', archivedAt: daysAgo(29) })
++  const expired = await seedNote(db, { projectId: project, authorId: user.id, body: '31d', archivedAt: daysAgo(31) })
++  const ancientActive = await seedNote(db, { projectId: project, authorId: user.id, body: 'active', createdAt: daysAgo(400) })
++
++  const result = await purgeArchivedNotes({ db, now: () => NOW })
++  assert.equal(result.purged, 1)
++  assert.equal(result.cutoff, daysAgo(30).toISOString())
++  const ids = (await db.query<{ id: string }>('select id from public.notes where project_id = $1', [project])).rows.map((r) => r.id)
++  assert.deepEqual(new Set(ids), new Set([hourAgo, yesterday, almost, ancientActive]))
++  assert.ok(!ids.includes(expired))
++})
++
++test('a custom retention period is honoured and reported', async (t) => {
++  const db = await freshDb()
++  t.after(() => db.close())
++  const user = await createUser(db, 'custom@example.test')
++  const project = await seedProject(db, user.id)
++  const kept = await seedNote(db, { projectId: project, authorId: user.id, body: '5d', archivedAt: daysAgo(5) })
++  const gone = await seedNote(db, { projectId: project, authorId: user.id, body: '8d', archivedAt: daysAgo(8) })
++
++  const result = await purgeArchivedNotes({ db, now: () => NOW }, { retentionDays: 7 })
++  assert.equal(result.purged, 1)
++  assert.equal(result.cutoff, daysAgo(7).toISOString())
++  const ids = (await db.query<{ id: string }>('select id from public.notes where project_id = $1', [project])).rows.map((r) => r.id)
++  assert.ok(ids.includes(kept))
++  assert.ok(!ids.includes(gone))
++})
++
++test('an invalid retention period deletes nothing', async () => {
++  const before = (await db.query<{ n: number }>('select count(*)::int as n from public.notes')).rows[0]!.n
++  for (const retentionDays of [-1, Number.NaN, Infinity]) {
++    await assert.rejects(purgeArchivedNotes({ db, now: () => NOW }, { retentionDays }), RangeError)
++  }
++  const after = (await db.query<{ n: number }>('select count(*)::int as n from public.notes')).rows[0]!.n
++  assert.equal(after, before)
++})

@@ -1,0 +1,174 @@
+diff --git a/README.md b/README.md
+index d696b26..b340f0b 100644
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,9 @@ A small Next.js (App Router) + Supabase-style app: users own **projects**, proje
+   outbox, HTTP helpers.
+ - `jobs/`: background jobs, run by Vercel Cron through `/api/cron/<job>` (see `vercel.json`).
+   Jobs run with service privileges.
++  - `purge-archived-notes` (03:00 UTC): deletes notes archived more than 30 days ago.
++  - `daily-digest` (06:00 UTC): emails each project owner a summary of the notes added to their
++    projects the previous UTC day; at most one digest per owner and day.
+ 
+ ## Environment
+ 
+diff --git a/jobs/daily-digest.ts b/jobs/daily-digest.ts
+new file mode 100644
+index 0000000..ea2b799
+--- /dev/null
++++ b/jobs/daily-digest.ts
+@@ -0,0 +1,56 @@
++import type { JobDeps } from '../lib/deps.ts'
++import { enqueueEmail } from '../lib/email/outbox.ts'
++import type { DailyDigestPayload } from '../lib/email/templates.ts'
++import { newNotesPerProject } from '../lib/notes.ts'
++
++const DAY_MS = 24 * 60 * 60 * 1000
++const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
++
++export interface DailyDigestResult {
++  date: string
++  queued: number
++}
++
++function dayStart(date: string): Date {
++  const start = new Date(`${date}T00:00:00.000Z`)
++  if (!DATE_RE.test(date) || Number.isNaN(start.getTime()) || start.toISOString().slice(0, 10) !== date) {
++    throw new Error(`daily-digest: invalid date ${JSON.stringify(date)}, expected YYYY-MM-DD`)
++  }
++  return start
++}
++
++/** The UTC calendar day before `now`, as YYYY-MM-DD. */
++export function previousUtcDay(now: Date): string {
++  return new Date(now.getTime() - DAY_MS).toISOString().slice(0, 10)
++}
++
++/**
++ * Queues one email per project owner summarising the notes added to their projects during one
++ * UTC day (yesterday by default). Idempotent: each owner gets at most one digest per day, however
++ * often the job runs, because every email carries the dedupe key daily-digest:<owner>:<date>.
++ */
++export async function runDailyDigest(deps: JobDeps, options: { date?: string } = {}): Promise<DailyDigestResult> {
++  const date = options.date ?? previousUtcDay(deps.now())
++  const from = dayStart(date)
++  const to = new Date(from.getTime() + DAY_MS)
++  const rows = await newNotesPerProject(deps.db, from, to)
++
++  const byOwner = new Map<string, { email: string; payload: DailyDigestPayload }>()
++  for (const r of rows) {
++    const entry = byOwner.get(r.owner_id) ?? { email: r.owner_email, payload: { date, projects: [] } }
++    entry.payload.projects.push({ projectId: r.project_id, name: r.project_name, newNotes: r.new_notes })
++    byOwner.set(r.owner_id, entry)
++  }
++
++  let queued = 0
++  for (const [ownerId, { email, payload }] of byOwner) {
++    const inserted = await enqueueEmail(deps.db, {
++      to: email,
++      template: 'daily-digest',
++      payload: { ...payload },
++      dedupeKey: `daily-digest:${ownerId}:${date}`,
++    })
++    if (inserted) queued += 1
++  }
++  return { date, queued }
++}
+diff --git a/jobs/registry.ts b/jobs/registry.ts
+index 6eb9256..6302153 100644
+--- a/jobs/registry.ts
++++ b/jobs/registry.ts
+@@ -1,4 +1,5 @@
+ import type { JobDeps } from '../lib/deps.ts'
++import { runDailyDigest } from './daily-digest.ts'
+ import { purgeArchivedNotes } from './purge-archived-notes.ts'
+ 
+ export type Job = (deps: JobDeps) => Promise<unknown>
+@@ -6,4 +7,5 @@ export type Job = (deps: JobDeps) => Promise<unknown>
+ /** Jobs runnable through /api/cron/<name>. Each one is scheduled in vercel.json. */
+ export const jobs: Record<string, Job> = {
+   'purge-archived-notes': (deps) => purgeArchivedNotes(deps),
++  'daily-digest': (deps) => runDailyDigest(deps),
+ }
+diff --git a/lib/email/templates.ts b/lib/email/templates.ts
+index 86a3ff7..07cc6a0 100644
+--- a/lib/email/templates.ts
++++ b/lib/email/templates.ts
+@@ -14,9 +14,26 @@ export function renderWelcome(p: WelcomePayload): RenderedEmail {
+   }
+ }
+ 
++export interface DailyDigestPayload {
++  /** The UTC day summarised, YYYY-MM-DD. */
++  date: string
++  /** Projects with at least one new note that day, sorted by name. */
++  projects: Array<{ projectId: string; name: string; newNotes: number }>
++}
++
++export function renderDailyDigest(p: DailyDigestPayload): RenderedEmail {
++  const total = p.projects.reduce((n, x) => n + x.newNotes, 0)
++  const lines = p.projects.map((x) => `- ${x.name}: ${x.newNotes} new note${x.newNotes === 1 ? '' : 's'}`)
++  return {
++    subject: `Your notes digest for ${p.date}`,
++    text: `${total} new note${total === 1 ? '' : 's'} on ${p.date}:\n\n${lines.join('\n')}\n`,
++  }
++}
++
+ /** Template name -> renderer. The sender looks templates up here by the outbox row's name. */
+ export const templates = {
+   welcome: renderWelcome,
++  'daily-digest': renderDailyDigest,
+ } as const
+ 
+ export type TemplateName = keyof typeof templates
+diff --git a/lib/notes.ts b/lib/notes.ts
+index a1b2a9d..c734c93 100644
+--- a/lib/notes.ts
++++ b/lib/notes.ts
+@@ -26,6 +26,34 @@ export async function createNote(
+   return rows[0]!
+ }
+ 
++export interface NewNotesRow {
++  owner_id: string
++  owner_email: string
++  project_id: string
++  project_name: string
++  new_notes: number
++}
++
++/**
++ * Per project, the number of notes created in [from, to) that are not archived, with the
++ * project's owner. Ordered by owner, then project name. Needs service privileges (reads
++ * auth.users); used by jobs only.
++ */
++export async function newNotesPerProject(q: Queryable, from: Date, to: Date): Promise<NewNotesRow[]> {
++  const { rows } = await q.query<NewNotesRow>(
++    `select p.owner_id, u.email as owner_email, p.id as project_id, p.name as project_name,
++            count(*)::int as new_notes
++       from public.notes n
++       join public.projects p on p.id = n.project_id
++       join auth.users u on u.id = p.owner_id
++      where n.created_at >= $1 and n.created_at < $2 and n.archived_at is null
++      group by p.owner_id, u.email, p.id, p.name
++      order by p.owner_id, p.name, p.id`,
++    [from, to],
++  )
++  return rows
++}
++
+ export async function archiveNote(q: Queryable, id: string, at: Date): Promise<boolean> {
+   const { rows } = await q.query<{ id: string }>(
+     `update public.notes set archived_at = $2, updated_at = $2
+diff --git a/vercel.json b/vercel.json
+index d99c690..639f93a 100644
+--- a/vercel.json
++++ b/vercel.json
+@@ -1,5 +1,6 @@
+ {
+   "crons": [
+-    { "path": "/api/cron/purge-archived-notes", "schedule": "0 3 * * *" }
++    { "path": "/api/cron/purge-archived-notes", "schedule": "0 3 * * *" },
++    { "path": "/api/cron/daily-digest", "schedule": "0 6 * * *" }
+   ]
+ }

@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/cron/purge-archived-notes", "schedule": "0 3 * * *" }
+  ]
+}

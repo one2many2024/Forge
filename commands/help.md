@@ -5,6 +5,14 @@ argument-hint: "(no arguments)"
 
 # /forge:help — how to use forge
 
+First check the prerequisite: the babysitter plugin is installed when a `babysitter:` skill or
+`/babysitter:` command is available in this session (or `claude plugin list` shows
+`babysitter@a5c.ai`). If it is not installed, start your reply with this warning, then print the guide:
+
+> ⚠️ babysitter is not installed, and `/forge:build` needs it. Install it with
+> `claude plugin marketplace add a5c-ai/babysitter` and
+> `claude plugin install --scope user babysitter@a5c.ai`, then restart Claude Code.
+
 Print the guide below to the user verbatim (fill in nothing — it is static help). Do not run
 any task; if the user included a task prompt, tell them to pass it to `/forge:build` or
 `/forge:ship` instead.
@@ -53,6 +61,19 @@ without re-running the work, so review asks "is the proof convincing?" rather th
   an open item.
 - **Your template stays.** The section is inserted into the repo's own
   `.github/PULL_REQUEST_TEMPLATE.md` (an existing Evidence/Test section is filled), never replacing it.
+
+## Proven findings
+Since 0.9.0 the order is **Review → Prove → Verify → Resolve** in build and ship. CRITICAL / HIGH /
+MEDIUM findings from the code, security, typescript, silent-failure, database and ui reviewers get
+a verifier's failing test (its assertion message carries `FORGE-PROOF:<id>`), which
+`scripts/forge-prove.mjs run` runs twice on the head plus a control (passes at the base commit, or a
+sanity case for new code): proven / not reproduced / invalid test. The top `prove.max` (default 8)
+are proved; the rest, and performance / cleanup / design findings, keep the skeptic vote. A proven
+finding scored below `prove.minScore` (default 3) is set aside; the others are fixed at the cause,
+checked with `forge-prove.mjs check-fix`, reviewed by a fix-breaker, with one repair round. The
+Evidence section gets a row per proven finding (proof type `finding`); the run summary prints
+`Findings: N raised · P proven · F fixed · S set aside · V voted (R refuted)`. Off:
+`prove.enabled` false (`"prove": { "enabled": false }` in `.a5c/forge.json`), or `/forge:ship "<task>" --no-prove`.
 
 ## Preview QA (opt-in)
 Off unless `.a5c/forge.json` → `"qa": { "enabled": true, … }`. After the push, Forge opens the PR's
@@ -209,6 +230,7 @@ never blocks; otherwise you see `Product challenge skipped: <reason>`. Turn it o
 | `acceptanceGlob` | where the acceptance spec is read from at freeze |
 | `ui.rtl` / `ui.i18n` | `true`/`false` forces the `HAS_RTL` / `HAS_I18N` repo signal |
 | `guard` | `"guard": false` turns the guard off for this repo |
+| `prove.enabled` / `prove.max` / `prove.minScore` | Prove on/off (default on), proofs per run (default 8), the worth-fixing threshold 1–5 (default 3) |
 
 | Env var | Effect |
 |---|---|
@@ -219,6 +241,11 @@ never blocks; otherwise you see `Product challenge skipped: <reason>`. Turn it o
 `scripts/forge-scope.sh` prints the diff flags `TOUCHES_DB` / `TOUCHES_API` / `TOUCHES_AUTH` /
 `TOUCHES_PERF` / `TOUCHES_UI` and the repo signals `HAS_RTL` / `HAS_I18N` (tracked files only,
 never `node_modules`).
+
+Forge's helper scripts run from the plugin's own `scripts/` (`${CLAUDE_PLUGIN_ROOT}/scripts/`),
+with your repo as the working directory. Forge never adds them to your repo, and a copy your repo
+already holds is never run. `forge-scope.sh --check-helpers <base>` runs in the fast gate and fails
+when a branch adds one.
 
 ## Prerequisite
 `build` needs the **babysitter** plugin (`claude plugin install --scope user

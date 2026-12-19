@@ -1,0 +1,3 @@
+# Fixture apps, reference patches: LF on every checkout, so `git apply` of a patch matches
+# the fixture byte for byte on Windows (core.autocrlf=true) as well as elsewhere.
+* text eol=lf

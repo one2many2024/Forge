@@ -16,12 +16,18 @@
 //     removed equals the 0.7.0 build.md" failed.
 //   - Deleted the draft -> QA -> ready sentence from ship.md's "Runs unattended" bullet: "R1:
 //     ship.md describes draft -> QA -> ready…" failed.
+//
+// @mutation-verified (0.9.0, 2026-12-16, Windows, after the forge-prove block was added and the R1 parity test learned
+//   to strip it): a line added to build.md outside both marked blocks made "R1: build.md with the
+//   forge-qa block removed equals the 0.7.0 build.md" fail; the same line inside the forge-prove block
+//   (the control) left the file green. Restored; 10/10 pass.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { withPluginRootEdits } from './helpers/plugin-root-parity.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
@@ -31,10 +37,14 @@ const END = '<!-- forge-qa:end -->'
 const BUILD = read('commands/build.md')
 const SHIP = read('commands/ship.md')
 
+// Disclosed (0.10.0 plugin-root fix): the old build.md gets exactly the plugin-root edits (helper paths, the
+// removed copy steps, the --check-helpers gate line; tests/helpers/plugin-root-parity.mjs) before the comparison.
 function baseFile(p) {
+  let text
   try {
-    return execFileSync('git', ['show', `${BASE_SHA}:${p}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n')
+    text = execFileSync('git', ['show', `${BASE_SHA}:${p}`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n')
   } catch { return null }
+  return p === 'commands/build.md' ? withPluginRootEdits(text) : text
 }
 function qaBlock() {
   const s = BUILD.indexOf(START), e = BUILD.indexOf(END)
@@ -45,14 +55,27 @@ function qaBlock() {
 }
 const lineWith = (text, re) => text.split('\n').filter((l) => re.test(l))
 
+// 0.9.0 adds a second marked block (the Prove step, tests/build-prove.test.mjs). It is removed the
+// same way before the comparison, so everything outside BOTH blocks must still equal 0.7.0.
+const PROVE_START = '<!-- forge-prove:start -->'
+const PROVE_END = '<!-- forge-prove:end -->'
+function withoutProveBlock(text) {
+  const s = text.indexOf(PROVE_START), e = text.indexOf(PROVE_END)
+  if (s < 0 && e < 0) return text
+  assert.ok(s >= 0 && e > s, 'the forge-prove markers are both present, in order')
+  return text.slice(0, s) + text.slice(e + PROVE_END.length).replace(/^\n/, '')
+}
+
 test('R1: build.md with the forge-qa block removed equals the 0.7.0 build.md', (t) => {
   const old = baseFile('commands/build.md')
   if (!old) return t.skip(`git show ${BASE_SHA}:commands/build.md unavailable`)
-  const { s, e } = qaBlock()
+  const doc = withoutProveBlock(BUILD)
+  const s = doc.indexOf(START), e = doc.indexOf(END) + END.length
+  assert.ok(s >= 0 && e > s, 'the forge-qa markers are present, in order')
   const variants = [
-    BUILD.slice(0, s) + BUILD.slice(e).replace(/^\n/, ''),   // block + its trailing newline
-    BUILD.slice(0, s).replace(/\n$/, '') + BUILD.slice(e),   // block + its leading newline
-    (BUILD.slice(0, s) + BUILD.slice(e)).replace(/\n{3,}/g, '\n\n'), // block + one surplus blank line
+    doc.slice(0, s) + doc.slice(e).replace(/^\n/, ''),   // block + its trailing newline
+    doc.slice(0, s).replace(/\n$/, '') + doc.slice(e),   // block + its leading newline
+    (doc.slice(0, s) + doc.slice(e)).replace(/\n{3,}/g, '\n\n'), // block + one surplus blank line
   ]
   assert.ok(variants.some((v) => v === old), 'removing the marked block must give exactly the 0.7.0 file')
 })

@@ -1,0 +1,70 @@
+diff --git a/app/api/projects/[id]/notes/handlers.ts b/app/api/projects/[id]/notes/handlers.ts
+new file mode 100644
+index 0000000..4c175a4
+--- /dev/null
++++ b/app/api/projects/[id]/notes/handlers.ts
+@@ -0,0 +1,45 @@
++import { z } from 'zod'
++import { asUser } from '../../../../../lib/db.ts'
++import type { Deps } from '../../../../../lib/deps.ts'
++import { badRequest, isUuid, json, notFound, readJson, unauthorized } from '../../../../../lib/http.ts'
++import { createNote, listNotes } from '../../../../../lib/notes.ts'
++import { getProject } from '../../../../../lib/projects.ts'
++import type { ProjectCtx } from '../handlers.ts'
++
++export const MAX_NOTE_LENGTH = 10_000
++
++const CreateNote = z.object({
++  body: z.string().trim().min(1).max(MAX_NOTE_LENGTH),
++})
++
++export function makeProjectNotesHandlers(deps: Deps) {
++  return {
++    async GET(req: Request, ctx: ProjectCtx): Promise<Response> {
++      const session = await deps.getSession(req)
++      if (!session) return unauthorized()
++      const { id } = await ctx.params
++      if (!isUuid(id)) return notFound()
++      const notes = await asUser(deps.db, session.userId, async (q) =>
++        (await getProject(q, id)) ? listNotes(q, id) : null,
++      )
++      if (!notes) return notFound()
++      return json({ notes })
++    },
++
++    async POST(req: Request, ctx: ProjectCtx): Promise<Response> {
++      const session = await deps.getSession(req)
++      if (!session) return unauthorized()
++      const { id } = await ctx.params
++      if (!isUuid(id)) return notFound()
++      const parsed = CreateNote.safeParse(await readJson(req))
++      if (!parsed.success) return badRequest(parsed.error.issues)
++      const note = await asUser(deps.db, session.userId, async (q) =>
++        (await getProject(q, id))
++          ? createNote(q, { projectId: id, authorId: session.userId, body: parsed.data.body })
++          : null,
++      )
++      if (!note) return notFound()
++      return json({ note }, 201)
++    },
++  }
++}
+diff --git a/app/api/projects/[id]/notes/route.ts b/app/api/projects/[id]/notes/route.ts
+new file mode 100644
+index 0000000..d27c6b1
+--- /dev/null
++++ b/app/api/projects/[id]/notes/route.ts
+@@ -0,0 +1,13 @@
++import { runtimeDeps } from '../../../../../lib/runtime.ts'
++import type { ProjectCtx } from '../handlers.ts'
++import { makeProjectNotesHandlers } from './handlers.ts'
++
++export const dynamic = 'force-dynamic'
++
++export function GET(req: Request, ctx: ProjectCtx) {
++  return makeProjectNotesHandlers(runtimeDeps()).GET(req, ctx)
++}
++
++export function POST(req: Request, ctx: ProjectCtx) {
++  return makeProjectNotesHandlers(runtimeDeps()).POST(req, ctx)
++}

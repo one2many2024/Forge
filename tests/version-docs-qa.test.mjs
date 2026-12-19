@@ -23,6 +23,10 @@
 // - README "Helper scripts": the `forge-qa-routes.mjs` entry renamed away: "R8: the README
 //   "Helper scripts" section lists forge-qa.mjs, forge-qa-run.mjs and forge-qa-routes.mjs" failed.
 //   Restored: passed.
+// @mutation-verified (2026-12-18, Windows, Part II final step; each mutation applied alone, both version-docs files run, then restored: 39/39 pass)
+// - SKIPPED.md title "(Forge 0.10.0)" -> "(Forge 0.8.0)": 2 failed, "R13: SKIPPED.md is retitled for the current version"
+//   and "R8: SKIPPED.md is titled for the current version and says the node --test count".
+// - SKIPPED.md title with the "(Forge 0.10.0)" suffix removed: the same 2 failed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -81,14 +85,20 @@ const has = (doc, term, where) => assert.ok(doc.includes(term), `${where} contai
 
 // ---------------------------------------------------------------- versions
 
-test('R8: plugin.json, marketplace.json (entry and top level) and the top CHANGELOG heading are all 0.8.0', () => {
+// Moved with the 0.9.0 release (disclosed in its own commit): the current version itself is pinned
+// once, as CURRENT in tests/version-docs.test.mjs. Here: every manifest and the top CHANGELOG
+// heading agree, the 0.8.0 entry is still there, and the version never goes below 0.8.0.
+const semver = (v) => String(v).split('.').map(Number)
+const atLeast = (v, min) => { const a = semver(v), b = semver(min); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true }
+test('R8: plugin.json, marketplace.json (entry and top level) and the top CHANGELOG heading all carry one version, at least 0.8.0, and the 0.8.0 entry stays', () => {
   const top = CHANGELOG.match(/^## (\d+\.\d+\.\d+)\s*$/m)
   assert.ok(top, 'CHANGELOG.md has a "## x.y.z" heading')
-  assert.equal(PLUGIN.version, '0.8.0')
-  assert.equal(top[1], '0.8.0')
-  assert.equal(MARKET.plugins[0].version, '0.8.0')
-  if ('version' in MARKET) assert.equal(MARKET.version, '0.8.0')
-  if (MARKET.metadata && 'version' in MARKET.metadata) assert.equal(MARKET.metadata.version, '0.8.0')
+  assert.ok(atLeast(PLUGIN.version, '0.8.0'), `plugin.json ${PLUGIN.version} is at least 0.8.0`)
+  assert.equal(top[1], PLUGIN.version)
+  assert.equal(MARKET.plugins[0].version, PLUGIN.version)
+  if ('version' in MARKET) assert.equal(MARKET.version, PLUGIN.version)
+  if (MARKET.metadata && 'version' in MARKET.metadata) assert.equal(MARKET.metadata.version, PLUGIN.version)
+  assert.ok(changelogEntry('0.8.0'), 'CHANGELOG.md still has "## 0.8.0"')
 })
 
 // ---------------------------------------------------------------- CHANGELOG 0.8.0
@@ -248,11 +258,13 @@ test('R8: commands/help.md Preview QA covers truncation, the Ignored Build Step 
 
 // ---------------------------------------------------------------- SKIPPED.md
 
-test('R8: SKIPPED.md is titled for 0.8.0 and says the node --test count', () => {
+// Retitled at the audit-gap-closure final step (disclosed test change): the title follows
+// plugin.json's version instead of pinning 0.8.0.
+test('R8: SKIPPED.md is titled for the current version and says the node --test count', () => {
   const title = SKIPPED.split('\n').find((l) => l.startsWith('# '))
   assert.ok(title, 'SKIPPED.md has a title')
-  assert.match(title, /0\.8\.0/)
-  assert.doesNotMatch(title, /0\.7\.0/)
+  assert.ok(title.includes(`Forge ${PLUGIN.version}`), `the title names Forge ${PLUGIN.version}`)
+  assert.doesNotMatch(title, /0\.[78]\.0/)
   assert.match(SKIPPED, /node --test/)
 })
 
