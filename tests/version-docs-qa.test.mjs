@@ -23,6 +23,10 @@
 // - README "Helper scripts": the `forge-qa-routes.mjs` entry renamed away: "R8: the README
 //   "Helper scripts" section lists forge-qa.mjs, forge-qa-run.mjs and forge-qa-routes.mjs" failed.
 //   Restored: passed.
+// @mutation-verified (2026-12-18, Windows, Part II final step; each mutation applied alone, both version-docs files run, then restored: 39/39 pass)
+// - SKIPPED.md title "(Forge 0.10.0)" -> "(Forge 0.8.0)": 2 failed, "R13: SKIPPED.md is retitled for the current version"
+//   and "R8: SKIPPED.md is titled for the current version and says the node --test count".
+// - SKIPPED.md title with the "(Forge 0.10.0)" suffix removed: the same 2 failed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
